@@ -1884,6 +1884,12 @@ function liftMod(key, v, mix) {
   var lifts = [l1, l2, pu, pl].filter(Boolean);
   var pat = function (x) { return LOW.test(x.n) ? 'l' : PUSH.test(x.n) ? 'p' : PULL.test(x.n) ? 'u' : x.n; };
   all.forEach(function (x) { if (lifts.length < 4 && !lifts.some(function (y) { return y.n === x.n || (pat(y) === pat(x) && pat(x) !== 'l'); })) lifts.push(x); });
+  /* finishers: one from each session, skipping anything that repeats a movement already in the heavy lifts (two overhead presses, say) */
+  var CORE = /plank|bridge|bug|pallof|crunch|raise|carry|curl|calf|tibialis|heel drop|copenhagen|nordic|hollow/i;
+  var finOf = function (mm) { var c = []; mm.blocks.slice(1).forEach(function (b) { if (/stretch|warm|power/i.test(b.t)) return; b.ex.forEach(function (x) { if (!x.wu) c.push(x); }); }); return c; };
+  var dup = function (x) { return lifts.some(function (y) { return y.n === x.n || (pat(y) === pat(x) && pat(x) !== x.n); }); };
+  fin = [];
+  [finOf(m).reverse(), finOf(o).reverse()].forEach(function (c) { var x = c.filter(function (z) { return !dup(z) && CORE.test(z.n) && !fin.some(function (f) { return f.n === z.n; }); })[0] || c.filter(function (z) { return !dup(z) && !fin.some(function (f) { return f.n === z.n; }); })[0]; if (x) fin.push(x); });
   return { key: key, name: m.name + ' + ' + o.name, focus: 'Combined full body: the heavy lifts from both sessions so nothing is missed this week. Three working sets per lift; keep rests honest to finish in about 45 minutes.', v: v, mix: mix, blocks: [m.blocks[0], { min: 4, t: 'Dynamic power', ex: m.blocks[1] && /power/i.test(m.blocks[1].t) ? m.blocks[1].ex.slice(0, 1) : [] }, { min: 28, t: 'Heavy compounds', ex: lifts }, { min: 8, t: 'Muscle-specific finishers', ex: fin }].filter(function (b) { return b.ex.length; }) };
 }
 var LIFT_PHASES = [
