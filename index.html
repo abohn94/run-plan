@@ -2745,11 +2745,12 @@ function modLift(p, mod) {
 function adapt(plan, st, analysis) {
   var stat = weekStatuses(plan, st);
   var mult = multipliers(plan, stat);
-  var unavailable = {};
+  var unavailable = {}, unavailAt = {}, arrAt = st.arrAt || {};
   (st.life || []).forEach(function (e) {
     if (!e.from || !e.to) return;
     if (e.kind === 'busy' || e.kind === 'travel' || (STATUS[e.kind] && diffD(e.from, e.to) < 2)) {
-      for (var d = e.from; d <= e.to; d = addD(d, 1)) unavailable[d] = e.kind;
+      var made = e.at ? Date.parse(e.at) : (parseInt(String(e.id || '').slice(0, 8), 36) || 0);
+      for (var d = e.from; d <= e.to; d = addD(d, 1)) { unavailable[d] = e.kind; unavailAt[d] = Math.max(unavailAt[d] || 0, made); }
     }
   });
   var moves = st.moves || {};
@@ -2837,13 +2838,18 @@ function adapt(plan, st, analysis) {
     /* long run never longer than the cap from the consistency check */
     if (mod && mod.phase === 'compliance' && mod.longCap) guarded(w, 'Long run capped to match recent running', function () { w.days.forEach(function (d) { d.parts = d.parts.map(function (p) { if (p.type === 'long' && p.mi > mod.longCap) { var q = scaleRun(p, mod.longCap / p.mi, zz); q.changed = true; q.from = p.title; q.note = 'Capped to ' + mod.longCap + ' mi: build back to longer runs gradually.'; return q; } return p; }); }); });
     /* unavailable days: move runs to free days in the same week, most important first */
-    var blocked = w.days.filter(function (d) { return unavailable[d.date]; });
+    /* a busy day you ran on anyway isn't treated as busy for running: the planned run stays and matches what you did */
+    var ranOn = (analysis && analysis.ranOn) || {}, logs0 = st.logs || {};
+    var ranThere = function (d) { return d.date <= today() && (ranOn[d.date] || (logs0[d.date] && logs0[d.date].run && +logs0[d.date].run.mi > 0)); };
+    var blocked = w.days.filter(function (d) { if (!unavailable[d.date]) return false; if (ranThere(d)) { d.ranOnBusy = unavailable[d.date]; var lg = logs0[d.date] || {}; d.parts = d.parts.filter(function (p) { return isRun(p) || (p.type === 'strength' && lg.lift) || (p.type === 'cross' && lg.cross) || (p.akey && arr[p.akey] === d.date && (arrAt[p.akey] || 0) > (unavailAt[d.date] || 0)); }); if (!d.parts.length) d.parts = [restPart()]; return false; } return true; });
     if (blocked.length) {
       var queue = [];
       blocked.forEach(function (d) {
-        d.parts.forEach(function (p) { if (isRun(p) && p.type !== 'race') queue.push({ p: p, from: d }); });
-        d.parts = [restPart('Busy day', 'You marked this day as ' + (unavailable[d.date] === 'travel' ? 'travel' : 'busy') + '. Rest, or walk if you can.')];
-        d.blocked = unavailable[d.date];
+        /* sessions you moved onto this day yourself stay: your call beats the busy mark */
+        var keep = d.parts.filter(function (p) { var k = p.akey || partKey(p.moved || d.date, p); return p.type !== 'rest' && arr[k] === d.date && (arrAt[k] || 0) > (unavailAt[d.date] || 0); });
+        d.parts.forEach(function (p) { if (isRun(p) && p.type !== 'race' && keep.indexOf(p) < 0) queue.push({ p: p, from: d }); });
+        d.parts = keep.length ? keep : [restPart('Busy day', 'You marked this day as ' + (unavailable[d.date] === 'travel' ? 'travel' : 'busy') + '. Rest, or walk if you can.')];
+        d.blocked = unavailable[d.date]; if (keep.length) d.keptOnBusy = true;
       });
       var prio = { long: 0, race: 0, speed: 1, easy: 2, recovery: 3 };
       queue.sort(function (a, b) { return (prio[a.p.type] || 9) - (prio[b.p.type] || 9); });
@@ -3326,6 +3332,7 @@ function analyze(plan, st, garmin) {
   markWalks(garmin);
   var runs = runLogs(st);
   var res = { off: { E: 0, S: 0, T: 0, I: 0 }, notes: [], vdot: null, result: null, proj: null, dv: 0, dvFrom: null, easy: null, hr: null };
+  res.ranOn = {}; ((garmin && garmin.activities) || []).forEach(function (x) { if (x.run && x.distM > 800) res.ranOn[x.date] = (res.ranOn[x.date] || 0) + x.distM / MI_M; });
   res.dvAt = function (date) { return res.dvFrom && date >= monday(res.dvFrom) ? res.dv : 0; };
   function note(level, title, body) { res.notes.push({ level: level, title: title, body: body }); }
   /* 1. the latest fitness anchor: a race or time trial, a lactate threshold test, or a VO2max reading */
@@ -5350,7 +5357,8 @@ VIEWS.day = function () {
   var prev = E.addD(date, -1), next = E.addD(date, 1);
   var html = '<div class="spread"><a class="btn sm ghost" href="#/day/' + prev + '">‹ ' + E.fmtDate(prev, { weekday: 'short' }) + '</a><div style="text-align:center"><div class="eyebrow">Week ' + w.n + ' · ' + esc(w.phase.name) + '</div><b>' + E.fmtDate(date, { weekday: 'long', month: 'short', day: 'numeric' }) + '</b></div><a class="btn sm ghost" href="#/day/' + next + '">' + E.fmtDate(next, { weekday: 'short' }) + ' ›</a></div>';
   if (date === App.today && App.rd && App.rd.factors) html += readinessCard(App.rd, App.rec, date);
-  if (d.blocked) html += '<div class="banner warn">You marked this day as ' + esc(d.blocked) + '. Runs were moved to free days this week.</div>';
+  if (d.blocked) html += '<div class="banner warn">You marked this day as ' + esc(d.blocked) + '. ' + (d.keptOnBusy ? 'You moved a session here yourself, so it stays.' : 'Runs were moved to free days this week. You can still drag a session here in Edit week.') + '</div>';
+  else if (d.ranOnBusy) html += '<div class="banner info">You marked this day as ' + esc(d.ranOnBusy) + ', but you ran, so the planned run stayed here.</div>';
   d.parts.forEach(function (x, idx) { html += partDetail(x, date, w, zz, l, idx); });
   html += '<section class="card"><h3>Day actions</h3><div class="btns" style="margin-top:8px">' +
     '<button class="btn sm" data-act="toggle-done" data-arg="' + jattr({ date: date }) + '">' + (l.done ? 'Unmark done' : 'Mark day done') + '</button>' +
@@ -14486,6 +14494,10 @@ var _edMove32 = edMove;
 edMove = function (key, to) {
   var cur = (st().arr || {})[key] || key.split('|')[0], ov = (st().overrides || {})[cur], isRun = /\|run$/.test(key);
   _edMove32(key, to);
+  /* a day you marked busy: putting a session there is a decision, even when it's that session's own day */
+  var busyTo = (st().life || []).some(function (e) { return (e.kind === 'busy' || e.kind === 'travel') && e.from <= to && e.to >= to; });
+  if (busyTo && to === key.split('|')[0]) Store.edit('arr', key, function (S) { S.arr = S.arr || {}; S.arr[key] = to; });
+  Store.edit('arrAt', key, function (S) { S.arrAt = S.arrAt || {}; if (to === key.split('|')[0] && !busyTo) delete S.arrAt[key]; else S.arrAt[key] = Date.now(); });   /* moves made after a busy mark win over it */
   if (ov && isRun && cur !== to && !(st().overrides || {})[to]) Store.editMany([['overrides', cur], ['overrides', to]], function (S) { S.overrides = S.overrides || {}; S.overrides[to] = Object.assign({}, ov, { movedFrom: cur }); delete S.overrides[cur]; });
 };
 App.p32.edMove = function (k, t) { edMove(k, t); };

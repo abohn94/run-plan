@@ -359,7 +359,8 @@ VIEWS.day = function () {
   var prev = E.addD(date, -1), next = E.addD(date, 1);
   var html = '<div class="spread"><a class="btn sm ghost" href="#/day/' + prev + '">‹ ' + E.fmtDate(prev, { weekday: 'short' }) + '</a><div style="text-align:center"><div class="eyebrow">Week ' + w.n + ' · ' + esc(w.phase.name) + '</div><b>' + E.fmtDate(date, { weekday: 'long', month: 'short', day: 'numeric' }) + '</b></div><a class="btn sm ghost" href="#/day/' + next + '">' + E.fmtDate(next, { weekday: 'short' }) + ' ›</a></div>';
   if (date === App.today && App.rd && App.rd.factors) html += readinessCard(App.rd, App.rec, date);
-  if (d.blocked) html += '<div class="banner warn">You marked this day as ' + esc(d.blocked) + '. Runs were moved to free days this week.</div>';
+  if (d.blocked) html += '<div class="banner warn">You marked this day as ' + esc(d.blocked) + '. ' + (d.keptOnBusy ? 'You moved a session here yourself, so it stays.' : 'Runs were moved to free days this week. You can still drag a session here in Edit week.') + '</div>';
+  else if (d.ranOnBusy) html += '<div class="banner info">You marked this day as ' + esc(d.ranOnBusy) + ', but you ran, so the planned run stayed here.</div>';
   d.parts.forEach(function (x, idx) { html += partDetail(x, date, w, zz, l, idx); });
   html += '<section class="card"><h3>Day actions</h3><div class="btns" style="margin-top:8px">' +
     '<button class="btn sm" data-act="toggle-done" data-arg="' + jattr({ date: date }) + '">' + (l.done ? 'Unmark done' : 'Mark day done') + '</button>' +

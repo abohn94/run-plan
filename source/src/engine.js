@@ -1185,11 +1185,12 @@ function modLift(p, mod) {
 function adapt(plan, st, analysis) {
   var stat = weekStatuses(plan, st);
   var mult = multipliers(plan, stat);
-  var unavailable = {};
+  var unavailable = {}, unavailAt = {}, arrAt = st.arrAt || {};
   (st.life || []).forEach(function (e) {
     if (!e.from || !e.to) return;
     if (e.kind === 'busy' || e.kind === 'travel' || (STATUS[e.kind] && diffD(e.from, e.to) < 2)) {
-      for (var d = e.from; d <= e.to; d = addD(d, 1)) unavailable[d] = e.kind;
+      var made = e.at ? Date.parse(e.at) : (parseInt(String(e.id || '').slice(0, 8), 36) || 0);
+      for (var d = e.from; d <= e.to; d = addD(d, 1)) { unavailable[d] = e.kind; unavailAt[d] = Math.max(unavailAt[d] || 0, made); }
     }
   });
   var moves = st.moves || {};
@@ -1277,13 +1278,18 @@ function adapt(plan, st, analysis) {
     /* long run never longer than the cap from the consistency check */
     if (mod && mod.phase === 'compliance' && mod.longCap) guarded(w, 'Long run capped to match recent running', function () { w.days.forEach(function (d) { d.parts = d.parts.map(function (p) { if (p.type === 'long' && p.mi > mod.longCap) { var q = scaleRun(p, mod.longCap / p.mi, zz); q.changed = true; q.from = p.title; q.note = 'Capped to ' + mod.longCap + ' mi: build back to longer runs gradually.'; return q; } return p; }); }); });
     /* unavailable days: move runs to free days in the same week, most important first */
-    var blocked = w.days.filter(function (d) { return unavailable[d.date]; });
+    /* a busy day you ran on anyway isn't treated as busy for running: the planned run stays and matches what you did */
+    var ranOn = (analysis && analysis.ranOn) || {}, logs0 = st.logs || {};
+    var ranThere = function (d) { return d.date <= today() && (ranOn[d.date] || (logs0[d.date] && logs0[d.date].run && +logs0[d.date].run.mi > 0)); };
+    var blocked = w.days.filter(function (d) { if (!unavailable[d.date]) return false; if (ranThere(d)) { d.ranOnBusy = unavailable[d.date]; var lg = logs0[d.date] || {}; d.parts = d.parts.filter(function (p) { return isRun(p) || (p.type === 'strength' && lg.lift) || (p.type === 'cross' && lg.cross) || (p.akey && arr[p.akey] === d.date && (arrAt[p.akey] || 0) > (unavailAt[d.date] || 0)); }); if (!d.parts.length) d.parts = [restPart()]; return false; } return true; });
     if (blocked.length) {
       var queue = [];
       blocked.forEach(function (d) {
-        d.parts.forEach(function (p) { if (isRun(p) && p.type !== 'race') queue.push({ p: p, from: d }); });
-        d.parts = [restPart('Busy day', 'You marked this day as ' + (unavailable[d.date] === 'travel' ? 'travel' : 'busy') + '. Rest, or walk if you can.')];
-        d.blocked = unavailable[d.date];
+        /* sessions you moved onto this day yourself stay: your call beats the busy mark */
+        var keep = d.parts.filter(function (p) { var k = p.akey || partKey(p.moved || d.date, p); return p.type !== 'rest' && arr[k] === d.date && (arrAt[k] || 0) > (unavailAt[d.date] || 0); });
+        d.parts.forEach(function (p) { if (isRun(p) && p.type !== 'race' && keep.indexOf(p) < 0) queue.push({ p: p, from: d }); });
+        d.parts = keep.length ? keep : [restPart('Busy day', 'You marked this day as ' + (unavailable[d.date] === 'travel' ? 'travel' : 'busy') + '. Rest, or walk if you can.')];
+        d.blocked = unavailable[d.date]; if (keep.length) d.keptOnBusy = true;
       });
       var prio = { long: 0, race: 0, speed: 1, easy: 2, recovery: 3 };
       queue.sort(function (a, b) { return (prio[a.p.type] || 9) - (prio[b.p.type] || 9); });
@@ -1766,6 +1772,7 @@ function analyze(plan, st, garmin) {
   markWalks(garmin);
   var runs = runLogs(st);
   var res = { off: { E: 0, S: 0, T: 0, I: 0 }, notes: [], vdot: null, result: null, proj: null, dv: 0, dvFrom: null, easy: null, hr: null };
+  res.ranOn = {}; ((garmin && garmin.activities) || []).forEach(function (x) { if (x.run && x.distM > 800) res.ranOn[x.date] = (res.ranOn[x.date] || 0) + x.distM / MI_M; });
   res.dvAt = function (date) { return res.dvFrom && date >= monday(res.dvFrom) ? res.dv : 0; };
   function note(level, title, body) { res.notes.push({ level: level, title: title, body: body }); }
   /* 1. the latest fitness anchor: a race or time trial, a lactate threshold test, or a VO2max reading */

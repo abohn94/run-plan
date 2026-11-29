@@ -646,6 +646,10 @@ var _edMove32 = edMove;
 edMove = function (key, to) {
   var cur = (st().arr || {})[key] || key.split('|')[0], ov = (st().overrides || {})[cur], isRun = /\|run$/.test(key);
   _edMove32(key, to);
+  /* a day you marked busy: putting a session there is a decision, even when it's that session's own day */
+  var busyTo = (st().life || []).some(function (e) { return (e.kind === 'busy' || e.kind === 'travel') && e.from <= to && e.to >= to; });
+  if (busyTo && to === key.split('|')[0]) Store.edit('arr', key, function (S) { S.arr = S.arr || {}; S.arr[key] = to; });
+  Store.edit('arrAt', key, function (S) { S.arrAt = S.arrAt || {}; if (to === key.split('|')[0] && !busyTo) delete S.arrAt[key]; else S.arrAt[key] = Date.now(); });   /* moves made after a busy mark win over it */
   if (ov && isRun && cur !== to && !(st().overrides || {})[to]) Store.editMany([['overrides', cur], ['overrides', to]], function (S) { S.overrides = S.overrides || {}; S.overrides[to] = Object.assign({}, ov, { movedFrom: cur }); delete S.overrides[cur]; });
 };
 App.p32.edMove = function (k, t) { edMove(k, t); };
