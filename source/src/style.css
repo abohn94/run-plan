@@ -1339,3 +1339,6 @@ input.i[data-dl] { padding-right: 40px; background-image: url("data:image/svg+xm
 @keyframes celeFall { 0% { transform: translateY(-20px) rotate(0); } 100% { transform: translateY(110vh) rotate(720deg); } }
 @keyframes celePop { 0% { transform: scale(.3) rotate(-12deg); opacity: 0; } 100% { transform: scale(1) rotate(0); opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .cele-conf { display: none; } .cele-trophy { animation: none; } }
+.hillcard .hillrow { border-left: 3px solid var(--line2); padding: 4px 0 4px 10px; }
+.hillcard .hillrow.up { border-left-color: var(--red); }
+.hillcard .hillrow.down { border-left-color: var(--blue); }

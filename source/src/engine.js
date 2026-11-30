@@ -2163,6 +2163,7 @@ function liftAdvice(part, rd, w) {
 /* ---------------- Garmin FIT workout export ---------------- */
 /*FIT*/
 /*PROG*/
+/*TERRAIN*/
 var INTENSITY_OF = { wu: 'warmup', cd: 'cooldown', run: 'active' };
 function fitItems(p, zz) {
   var items = [];
@@ -2520,7 +2521,7 @@ function applyDaylight(w, st, zz) {
 
 /* ---------------- exports ---------------- */
 var api = {
-  SP_GOALS: SP_GOALS, SP_EMPH: SP_EMPH, SP_POOL: SP_POOL, SP_SPLIT: SP_SPLIT, CARDIO: CARDIO, buildProgram: buildProgram, programOf: programOf, spDefaults: spDefaults, cardioSwap: cardioSwap, progNext: progNext, calFor: calFor, calPending: calPending, GOAL_LIFTS: GOAL_LIFTS, spStartLb: spStartLb, ladderNext: ladderNext,
+  SP_GOALS: SP_GOALS, SP_EMPH: SP_EMPH, SP_POOL: SP_POOL, SP_SPLIT: SP_SPLIT, CARDIO: CARDIO, buildProgram: buildProgram, programOf: programOf, spDefaults: spDefaults, cardioSwap: cardioSwap, progNext: progNext, calFor: calFor, calPending: calPending, terrain: terrain, terrainReview: terrainReview, GOAL_LIFTS: GOAL_LIFTS, spStartLb: spStartLb, ladderNext: ladderNext,
   MI_M: MI_M, DOW: DOW, DOW_LONG: DOW_LONG, DIST: DIST, METHODS: METHODS, STATUS: STATUS, LIFT: LIFT, LIFT_VARS: LIFT_VARS, liftVar: liftVar, liftMod: liftMod, LIFT_PHASES: LIFT_PHASES, ZONE_NAME: ZONE_NAME,
   ds: ds, pd: pd, addD: addD, dow: dow, monday: monday, diffD: diffD, today: today, fmtDate: fmtDate,
   clamp: clamp, round1: round1, half: half, mean: mean, clock: clock, fmtPace: fmtPace, parseClock: parseClock,
