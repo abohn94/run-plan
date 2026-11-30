@@ -4475,12 +4475,13 @@ function execution(p, zz, laps) {
   if (!work.length) return null;
   var rows = [], hitN = 0, tot = 0;
   work.forEach(function (l, i) {
-    var pace = l.sp ? MI_M / l.sp : null, typ = String(l.type || '').toUpperCase();
+    /* judged on grade-adjusted pace when the watch has it: a lap up a hill isn't "too slow", and one down it isn't "too fast" */
+    var raw = l.sp ? MI_M / l.sp : null, pace = l.gap ? MI_M / l.gap : raw, typ = String(l.type || '').toUpperCase();
     var zone = typ === 'WARMUP' || typ === 'COOLDOWN' || typ === 'RECOVERY' ? 'E' : null;
     if (!zone) { var st = p.steps.filter(function (s) { return s.k === 'run' || s.k === 'rep'; }); var s0 = st[Math.min(st.length - 1, Math.max(0, (l.step != null ? l.step : i) - 1))] || st[0]; zone = s0 ? s0.z : 'E'; }
     var tgt = zz && zz[zone], ok = null, off = null;
     if (tgt && pace && typ !== 'RECOVERY' && typ !== 'REST') { var slack = zone === 'E' || zone === 'REC' ? 20 : 6; ok = pace >= tgt[0] - slack && pace <= tgt[1] + slack; off = pace < tgt[0] ? Math.round(pace - tgt[0]) : pace > tgt[1] ? Math.round(pace - tgt[1]) : 0; if (typ === 'ACTIVE' || typ === 'INTERVAL' || !typ) { tot++; if (ok) hitN++; } }
-    rows.push({ i: i + 1, type: typ || 'ACTIVE', zone: zone, mi: round1(l.d / MI_M), sec: Math.round(l.t), pace: pace ? Math.round(pace) : null, hr: l.hr, target: tgt || null, ok: ok, off: off, gscore: l.score });
+    rows.push({ i: i + 1, type: typ || 'ACTIVE', zone: zone, mi: round1(l.d / MI_M), sec: Math.round(l.t), pace: pace ? Math.round(pace) : null, raw: raw ? Math.round(raw) : null, graded: !!(l.gap && raw && Math.abs(MI_M / l.gap - raw) >= 3), hr: l.hr, target: tgt || null, ok: ok, off: off, gscore: l.score });
   });
   var main = rows.filter(function (r) { return r.type !== 'WARMUP' && r.type !== 'COOLDOWN' && r.type !== 'RECOVERY' && r.type !== 'REST' && r.ok != null; });
   var fade = null;
@@ -12425,7 +12426,9 @@ function runReview(a) {
   var g = a.g || {}, good = [], fix = [], R = null;
   try { R = a.log ? recapData(a.date, a.slot || 'run') : null; } catch (e) { R = null; }
   var kind = (R && R.kind) || (a.log && a.log.ptype) || 'easy', p = R && R.p, laps = g.id ? lapsFor(g.id) : null, zz = _zonesAt7(a.date) || {};
-  var paceS = a.sec && a.mi ? a.sec / a.mi : null, hr = a.hr || g.avgHR, hrE = zz.hr && zz.hr.E, eP = zz.E;
+  var paceS = g.gapSpd > 0 ? E.MI_M / g.gapSpd : a.sec && a.mi ? a.sec / a.mi : null, hr = a.hr || g.avgHR, hrE = zz.hr && zz.hr.E, eP = zz.E;
+  /* terrain: climbing per mile. 40+ ft/mi is a hilly run; pace is judged grade-adjusted and heart rate is read with the hills in mind */
+  var climbFt = g.elevM ? Math.round(g.elevM * 3.28084) : 0, ftMi = climbFt && a.mi ? climbFt / a.mi : 0, hilly = ftMi >= 40;
   var easyish = kind === 'easy' || kind === 'recovery' || kind === 'long';
   var add = function (arr, sc, cat, txt, tip) { arr.push({ sc: sc, cat: cat, txt: txt, tip: tip }); };
   /* records and comparisons */
@@ -12435,8 +12438,14 @@ function runReview(a) {
   /* effort control on easy days */
   if (easyish && hr && hrE) {
     if (hr <= hrE[1]) add(good, kind === 'long' ? 5 : 6, 'easy', 'Kept it truly easy: ' + hr + ' bpm average, inside your easy zone (up to ' + hrE[1] + ').');
-    else if (hr > hrE[1] + 3) add(fix, 6 + Math.min(3, (hr - hrE[1]) / 4), 'easy', 'Heart rate averaged ' + hr + ' bpm, above your easy zone (up to ' + hrE[1] + ').', 'Slow down 15–30 s/mi, and walk the steep hills if you need to. Easy runs build the aerobic engine; running them hard leaves less for the next workout.');
+    else if (hr > hrE[1] + 3) add(fix, 6 + Math.min(3, (hr - hrE[1]) / 4) - (hilly ? 1 : 0), 'easy', 'Heart rate averaged ' + hr + ' bpm, above your easy zone (up to ' + hrE[1] + ')' + (hilly ? ' on a hilly route. Climbs push heart rate up even at the same effort, so that\'s part of it.' : '.'), 'Slow down 15–30 s/mi, and walk the steep hills if you need to. Easy runs build the aerobic engine; running them hard leaves less for the next workout.');
   } else if (easyish && paceS && eP && kind !== 'long' && paceS < eP[0] - 20) add(fix, 5, 'easy', 'A bit quick for an easy day (' + pace(paceS) + '/mi against ' + pace(eP[0]) + '–' + pace(eP[1]) + ').', 'Start the first mile at the slow end of the easy range and let it come to you. Easy days make the hard days work.');
+  if (hilly) {
+    add(good, 4.5, 'hills', 'Hilly route: ' + climbFt + ' ft of climbing (' + Math.round(ftMi) + ' ft/mi). Pace is judged grade-adjusted' + (g.gapSpd > 0 ? ' (' + pace(E.MI_M / g.gapSpd) + '/mi, against ' + pace(a.sec / a.mi) + ' on the watch)' : '') + ', so the climbs don\'t count against you. Hills are strength work too.');
+    var prof0 = st().profile || {};
+    if (prof0.injuryProne && ftMi >= 50) add(fix, 4, 'hills', 'Lots of downhill on this route, and descents load the shins more than flat running.', 'Short, quick steps on the way down. If your shins are sore tomorrow, pick flatter routes for the rest of the week.');
+    if (kind === 'speed' && ftMi >= 60) add(fix, 3.5, 'hills', 'Hilly routes make pace-target workouts hard to read.', 'For steady, tempo or interval days, a flat loop or the treadmill gives cleaner pacing. Save the hills for easy runs and hill repeats.');
+  }
   /* durability and pacing from laps */
   if (R && R.du && a.sec >= 2700) { if (R.du.decouple <= 5) add(good, 6, 'drift', R.du.decouple <= 1 ? 'Steady to the end: no heart-rate drift from the first half to the second.' : 'Steady to the end: heart rate drifted only ' + R.du.decouple + '% from the first half to the second.'); else if (R.du.decouple > 8) add(fix, 6, 'drift', 'Heart rate drifted ' + R.du.decouple + '% in the second half.', 'Start the first third a little slower, drink early (every 15–20 minutes when it\'s warm), and take carbs on runs over 75 minutes.'); }
   var L = (laps || []).filter(function (l) { return l.d >= 1000 && l.t > 0 && (l.gap || l.sp); });

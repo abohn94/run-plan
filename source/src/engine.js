@@ -2431,12 +2431,13 @@ function execution(p, zz, laps) {
   if (!work.length) return null;
   var rows = [], hitN = 0, tot = 0;
   work.forEach(function (l, i) {
-    var pace = l.sp ? MI_M / l.sp : null, typ = String(l.type || '').toUpperCase();
+    /* judged on grade-adjusted pace when the watch has it: a lap up a hill isn't "too slow", and one down it isn't "too fast" */
+    var raw = l.sp ? MI_M / l.sp : null, pace = l.gap ? MI_M / l.gap : raw, typ = String(l.type || '').toUpperCase();
     var zone = typ === 'WARMUP' || typ === 'COOLDOWN' || typ === 'RECOVERY' ? 'E' : null;
     if (!zone) { var st = p.steps.filter(function (s) { return s.k === 'run' || s.k === 'rep'; }); var s0 = st[Math.min(st.length - 1, Math.max(0, (l.step != null ? l.step : i) - 1))] || st[0]; zone = s0 ? s0.z : 'E'; }
     var tgt = zz && zz[zone], ok = null, off = null;
     if (tgt && pace && typ !== 'RECOVERY' && typ !== 'REST') { var slack = zone === 'E' || zone === 'REC' ? 20 : 6; ok = pace >= tgt[0] - slack && pace <= tgt[1] + slack; off = pace < tgt[0] ? Math.round(pace - tgt[0]) : pace > tgt[1] ? Math.round(pace - tgt[1]) : 0; if (typ === 'ACTIVE' || typ === 'INTERVAL' || !typ) { tot++; if (ok) hitN++; } }
-    rows.push({ i: i + 1, type: typ || 'ACTIVE', zone: zone, mi: round1(l.d / MI_M), sec: Math.round(l.t), pace: pace ? Math.round(pace) : null, hr: l.hr, target: tgt || null, ok: ok, off: off, gscore: l.score });
+    rows.push({ i: i + 1, type: typ || 'ACTIVE', zone: zone, mi: round1(l.d / MI_M), sec: Math.round(l.t), pace: pace ? Math.round(pace) : null, raw: raw ? Math.round(raw) : null, graded: !!(l.gap && raw && Math.abs(MI_M / l.gap - raw) >= 3), hr: l.hr, target: tgt || null, ok: ok, off: off, gscore: l.score });
   });
   var main = rows.filter(function (r) { return r.type !== 'WARMUP' && r.type !== 'COOLDOWN' && r.type !== 'RECOVERY' && r.type !== 'REST' && r.ok != null; });
   var fade = null;
