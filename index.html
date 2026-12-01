@@ -1363,6 +1363,11 @@ input.i[data-dl] { padding-right: 40px; background-image: url("data:image/svg+xm
 .hillcard .hillrow { border-left: 3px solid var(--line2); padding: 4px 0 4px 10px; }
 .hillcard .hillrow.up { border-left-color: var(--red); }
 .hillcard .hillrow.down { border-left-color: var(--blue); }
+/* combine lifts in Edit week */
+.edchip.combo { outline: 2px dashed var(--green); outline-offset: 2px; }
+.edchip.combo::after { content: 'Combine'; margin-left: auto; font-size: .72rem; font-weight: 700; color: var(--green); }
+.cbcard { display: grid; gap: 4px; margin-top: 10px; } .cbcard .btns { margin-top: 6px; }
+.cbtip { margin: 8px 2px 0; }
 
 </style>
 </head>
@@ -1876,7 +1881,10 @@ var LIFT = {
 function liftVar(weekN) { return Math.floor(Math.max(0, (weekN || 1) - 1) / 4) % 3; }
 function liftMod(key, v, mix) {
   var a = LIFT_VARS[key], m = a ? a[(v || 0) % a.length] : LIFT[key];
+  /* "B+" = the full combined session: everything from both, no trimming (longer than 45 minutes) */
+  var full = /\+$/.test(mix || ''); if (full) mix = mix.slice(0, -1);
   if (!mix || !LIFT[mix] || mix === key) return m;
+  if (full) return liftFull(m, LIFT_VARS[mix] ? LIFT_VARS[mix][(v || 0) % LIFT_VARS[mix].length] : LIFT[mix], key, v, mix);
   /* combined session: this day's heavy lower lift and push, plus the other day's heavy lower lift and pull; trimmed finishers keep it near 45 minutes */
   var o = LIFT_VARS[mix] ? LIFT_VARS[mix][(v || 0) % LIFT_VARS[mix].length] : LIFT[mix];
   var heavy = function (mm) { var b = mm.blocks.filter(function (x) { return /heavy/i.test(x.t); })[0]; if (b) return b.ex; var ps = mm.blocks.filter(function (x) { return /push|pull|legs/i.test(x.t); }); return ps.map(function (x) { return x.ex[0]; }); };
@@ -1894,6 +1902,23 @@ function liftMod(key, v, mix) {
   fin = [];
   [finOf(m).reverse(), finOf(o).reverse()].forEach(function (c) { var x = c.filter(function (z) { return !dup(z) && CORE.test(z.n) && !fin.some(function (f) { return f.n === z.n; }); })[0] || c.filter(function (z) { return !dup(z) && !fin.some(function (f) { return f.n === z.n; }); })[0]; if (x) fin.push(x); });
   return { key: key, name: m.name + ' + ' + o.name, focus: 'Combined full body: the heavy lifts from both sessions so nothing is missed this week. Three working sets per lift; keep rests honest to finish in about 45 minutes.', v: v, mix: mix, blocks: [m.blocks[0], { min: 4, t: 'Dynamic power', ex: m.blocks[1] && /power/i.test(m.blocks[1].t) ? m.blocks[1].ex.slice(0, 1) : [] }, { min: 28, t: 'Heavy compounds', ex: lifts }, { min: 8, t: 'Muscle-specific finishers', ex: fin }].filter(function (b) { return b.ex.length; }) };
+}
+/* full combined session: one warm-up, then each block of the first session followed by the matching block of the
+   second (power with power, heavy with heavy, finishers with finishers) so the heavy lifts come while you are fresh.
+   Supersets stay paired; a move that appears in both sessions is done once. */
+function liftFull(m, o, key, v, mix) {
+  var seen = {}, out = [], wu = function (b) { return b && b.ex.length && b.ex.every(function (x) { return x.wu; }); };
+  var mb = m.blocks.slice(), ob = o.blocks.slice();
+  if (wu(mb[0])) out.push(mb.shift()); if (wu(ob[0])) { if (!out.length) out.push(ob[0]); ob.shift(); }
+  out.forEach(function (b) { b.ex.forEach(function (x) { seen[x.n] = 1; }); });
+  var keep = function (b) { var ex = b.ex.filter(function (x) { if (seen[x.n]) return false; seen[x.n] = 1; return true; }); return { b: b, ex: ex, f: b.ex.length ? ex.length / b.ex.length : 0 }; };
+  for (var i = 0; i < Math.max(mb.length, ob.length); i++) {
+    var x = mb[i] ? keep(mb[i]) : null, y = ob[i] ? keep(ob[i]) : null, ex = (x ? x.ex : []).concat(y ? y.ex : []);
+    if (!ex.length) continue;
+    var b0 = (x || y).b, min = Math.round((x ? x.b.min * x.f : 0) + (y ? y.b.min * y.f : 0));
+    out.push({ min: Math.max(3, min), t: b0.t, ex: ex });
+  }
+  return { key: key, name: m.name + ' + ' + o.name, full: true, focus: 'Full combined session: everything from both sessions, heavy lifts first while you are fresh. Plan on about ' + out.reduce(function (a, b) { return a + b.min; }, 0) + ' minutes.', v: v, mix: mix + '+', blocks: out };
 }
 var LIFT_PHASES = [
   { k: 'Base', d: 'Learn the lifts. Moderate loads, higher reps.' },
@@ -2843,7 +2868,9 @@ function adapt(plan, st, analysis) {
       if (isRun(q)) b.parts.unshift(q); else b.parts.push(q);
     });
     var mix = st.liftmix || {};
-    w.days.forEach(function (d) { d.parts = d.parts.map(function (p) { if (p.type !== 'strength') return p; var k = mix[p.akey || partKey(p.moved || d.date, p)]; if (!k || !LIFT[k] || k === p.key) return p; return Object.assign({}, p, { mix: k, title: 'Combined: ' + LIFT[p.key].name.replace(/ Day$| & Core$/, '') + ' + ' + LIFT[k].name.replace(/ Day$| & Core$/, ''), changed: true, note: 'Combined session: covers the main lifts from the session you removed this week.' }); }); });
+    w.days.forEach(function (d) { d.parts = d.parts.map(function (p) { if (p.type !== 'strength') return p; var k = mix[p.akey || partKey(p.moved || d.date, p)], kb = k && String(k).replace(/\+$/, ''); if (!kb || !LIFT[kb] || kb === p.key || !LIFT[p.key]) return p; var full = kb !== k, q = Object.assign({}, p, { mix: k, title: 'Combined: ' + LIFT[p.key].name.replace(/ Day$| & Core$/, '') + ' + ' + LIFT[kb].name.replace(/ Day$| & Core$/, ''), changed: true, note: full ? 'Full combined session: everything from both workouts, heavy lifts first.' : 'Combined session: covers the main lifts from the session you removed this week, about 45 minutes.' }); if (full) { var fm = liftMod(p.key, p.v, k); if (fm && fm.blocks) q.min = fm.blocks.reduce(function (a, b) { return a + b.min; }, 0); } else q.min = Math.min(p.min || 45, 45); return q; }); });
+    /* a lift folded into a combined session is listed as combined, not removed */
+    w.removed.forEach(function (r) { if (r.p.type !== 'strength') return; w.days.forEach(function (d) { d.parts.forEach(function (x) { if (x.mix && String(x.mix).replace(/\+$/, '') === r.p.key) r.into = d.date; }); }); });
     /* long run never longer than the cap from the consistency check */
     if (mod && mod.phase === 'compliance' && mod.longCap) guarded(w, 'Long run capped to match recent running', function () { w.days.forEach(function (d) { d.parts = d.parts.map(function (p) { if (p.type === 'long' && p.mi > mod.longCap) { var q = scaleRun(p, mod.longCap / p.mi, zz); q.changed = true; q.from = p.title; q.note = 'Capped to ' + mod.longCap + ' mi: build back to longer runs gradually.'; return q; } return p; }); }); });
     /* unavailable days: move runs to free days in the same week, most important first */
@@ -4192,7 +4219,7 @@ function runnerGoalSlots(prof) { CUR_SETUP = (prof && prof.liftSetup) || {}; CUR
 var _liftMod0 = liftMod;
 liftMod = function (key, v, mix) {
   var m = _liftMod0(key, v, mix); if (!CUR_LG || !CUR_LG.length || !m || !m.blocks) return m;
-  var keys = [key].concat(mix ? [mix] : []), ch = false;
+  var keys = [key].concat(mix ? [String(mix).replace(/\+$/, '')] : []), ch = false;
   var blocks = m.blocks.map(function (b) {
     if (!/heavy/i.test(b.t)) return b;
     var exs = b.ex.slice();
@@ -7599,6 +7626,7 @@ ACTIONS.edfix = function (f) {
   if (f.type === 'override') { setOverride(f.date, f.action, 'too many hard days in a row'); toast('Changed to an easy run'); return; }
   if (f.type === 'lift') { Store.edit('overrides', f.date, function (S) { S.overrides[f.date] = { action: 'light lift', lift: 'light', reason: 'long run tomorrow', at: new Date().toISOString() }; }); toast('Lift set to light'); }
 };
+var edDropHook = null, edTapHook = null;   /* set by the combine-lifts feature */
 /* pointer drag (touch and mouse), with tap-to-move as a fallback */
 (function () {
   var drag = null;
@@ -7632,6 +7660,7 @@ ACTIONS.edfix = function (f) {
     dd.ghost.remove(); dd.el.classList.remove('lifted');
     $$('.edday.over').forEach(function (d) { d.classList.remove('over'); });
     var t = dayAt(e.clientX, e.clientY);
+    if (edDropHook && edDropHook(dd, e, t)) { edMove.justDragged = Date.now(); return; }   /* a lift dropped on another lift: offer to combine */
     if (t && t.dataset.edday !== dd.from) { edMove(dd.key, t.dataset.edday); toast('Moved to ' + E.DOW_LONG[E.dow(t.dataset.edday)]); }
     edMove.justDragged = Date.now();
   }
@@ -7640,6 +7669,7 @@ ACTIONS.edfix = function (f) {
   document.addEventListener('click', function (e) {
     if (App.view !== 'editweek' || Date.now() - (edMove.justDragged || 0) < 300) return;
     var c = e.target.closest('.edchip');
+    if (c && App.ui.edSel && App.ui.edSel !== c.dataset.edkey && edTapHook && edTapHook(App.ui.edSel, c)) return;
     if (c) { App.ui.edSel = App.ui.edSel === c.dataset.edkey ? null : c.dataset.edkey; render(); return; }
     var d = e.target.closest('[data-edday]');
     if (d && App.ui.edSel) {
@@ -8728,7 +8758,7 @@ VIEWS.preview = function () {
   }).join('') + '</div>';
   /* removed this week */
   if (w.removed && w.removed.length) html += '<div class="sechead"><h2>Removed</h2></div><div class="stack tight">' + w.removed.map(function (r) {
-    return '<div class="pvrem t-' + r.p.type + '"><span class="tx"><b>' + esc(r.p.title) + '</b><small>' + E.DOW[E.dow(r.from)] + ' · ' + partSummary(r.p) + '</small></span><button class="btn sm ghost" data-act="pv-alts" data-arg="' + jattr({ key: r.key, s: w.start }) + '">Options</button><button class="btn sm" data-act="pv-restore" data-arg="' + jattr({ key: r.key, type: r.p.type }) + '">Restore</button></div>';
+    return '<div class="pvrem t-' + r.p.type + '"><span class="tx"><b>' + esc(r.p.title) + '</b><small>' + E.DOW[E.dow(r.from)] + ' · ' + (r.into ? 'combined into ' + E.DOW_LONG[E.dow(r.into)] + '\'s lift' : partSummary(r.p)) + '</small></span><button class="btn sm ghost" data-act="pv-alts" data-arg="' + jattr({ key: r.key, s: w.start }) + '">Options</button><button class="btn sm" data-act="pv-restore" data-arg="' + jattr({ key: r.key, type: r.p.type }) + '">Restore</button></div>';
   }).join('') + '</div>';
   /* intensity check */
   var warns = E.weekIntensity(w, st().profile);
@@ -16196,6 +16226,96 @@ runReview = function (a) {
   if (R.pushed.length && R.target) r.fix = { txt: 'You pushed ' + (R.pushed.length > 1 ? R.pushed.length + ' climbs' : 'the climb at mile ' + R.pushed[0].mi0.toFixed(1)) + ' well above the workout (heart rate up to ' + Math.max.apply(null, R.pushed.map(function (c) { return c.hrMax || 0; })) + ').', tip: 'On climbs, hold the effort and let the pace drop 30–60 s/mi. Grade-adjusted pace should stay near ' + pace(R.target.p[1]) + '/mi.' };
   return r;
 };
+
+/* ================= Combine two lifts into one session =================
+   In Edit week, drag a lift onto another lift (or tap one, then tap the other) and the app asks whether to combine
+   them: a trimmed session of about 45 minutes with the heavy lifts from both, or the full sessions back to back.
+   The lift you dragged is folded into the one you dropped it on; a combined lift can be switched between the two
+   lengths or separated again from the same screen. */
+function cbFind(key) {
+  var w = null, f = null;
+  (App.plan ? App.plan.weeks : []).some(function (x) { var r = findPart(x, key); if (r) { w = x; f = r; return true; } return false; });
+  return f ? { w: w, d: f.d, p: f.p } : null;
+}
+function cbOk(f) { return f && f.p.type === 'strength' && E.LIFT[f.p.key] && !f.p.mix && f.d.date >= App.today && !partDone(f.d.date, f.p); }
+function cbShort(p) { return String(E.LIFT[p.key].name).replace(/ Day$| & Core$/, ''); }
+function cbAsk(dragKey, targetKey) {
+  var a = cbFind(dragKey), b = cbFind(targetKey);
+  if (!cbOk(a) || !cbOk(b) || a.w !== b.w || a.p.key === b.p.key) return false;
+  App.ui.edSel = null;
+  openSheet('combine', { drag: dragKey, target: targetKey });
+  return true;
+}
+function cbMinutes(p, withKey) { var m = E.liftMod(p.key, p.v, withKey); return m && m.blocks ? m.blocks.reduce(function (s, b) { return s + b.min; }, 0) : 0; }
+edDropHook = function (dd, e, dayEl) {
+  $$('.edchip.combo').forEach(function (x) { x.classList.remove('combo'); });
+  if (!/\|lift$/.test(dd.key) && !dd.el.classList.contains('t-strength')) return false;
+  var el = document.elementFromPoint(e.clientX, e.clientY), chip = el && el.closest ? el.closest('.edchip.t-strength') : null;
+  if (!chip && dayEl && dayEl.dataset.edday !== dd.from) chip = $('.edchip.t-strength', dayEl);   /* dropped on a day that already has a lift */
+  if (!chip || chip.dataset.edkey === dd.key) return false;
+  return cbAsk(dd.key, chip.dataset.edkey);
+};
+edTapHook = function (selKey, chip) {
+  var sel = $('.edchip.sel'); if (!sel || !sel.classList.contains('t-strength') || !chip.classList.contains('t-strength')) return false;
+  return cbAsk(selKey, chip.dataset.edkey);
+};
+/* show which lift you'd combine with while dragging */
+document.addEventListener('pointermove', function (e) {
+  if (App.view !== 'editweek') return;
+  var lifted = $('.edchip.lifted'); $$('.edchip.combo').forEach(function (x) { x.classList.remove('combo'); });
+  if (!lifted || !lifted.classList.contains('t-strength')) return;
+  var el = document.elementFromPoint(e.clientX, e.clientY), chip = el && el.closest ? el.closest('.edchip.t-strength') : null;
+  if (!chip) { var day = el && el.closest ? el.closest('[data-edday]') : null; if (day && day.dataset.edday !== lifted.dataset.from) chip = $('.edchip.t-strength', day); }
+  if (chip && chip !== lifted && !chip.classList.contains('dn')) chip.classList.add('combo');
+}, { passive: true });
+
+SHEETS.combine = function (a) {
+  var A = cbFind(a.drag), B = cbFind(a.target); if (!A || !B) return '<p>Those sessions changed. Close and try again.</p>';
+  var full = cbMinutes(B.p, A.p.key + '+'), same = A.d.date === B.d.date, day = E.DOW_LONG[E.dow(B.d.date)];
+  return '<h3>Combine these lifts?</h3><p class="small muted">' + esc(cbShort(A.p)) + (same ? '' : ' (' + A.d.dow + ')') + ' and ' + esc(cbShort(B.p)) + (same ? '' : ' (' + B.d.dow + ')') + ' become one session on ' + day + '.</p>' +
+    '<div class="altlist">' +
+    '<button class="alt" data-act="cb-apply" data-arg="' + jattr({ drag: a.drag, target: a.target, full: false }) + '"><b>Keep it about 45 minutes</b><span>The heavy lifts from both sessions, three working sets each, and one finisher from each. Every main muscle group still gets trained this week.</span></button>' +
+    '<button class="alt" data-act="cb-apply" data-arg="' + jattr({ drag: a.drag, target: a.target, full: true }) + '"><b>Do both in full (about ' + full + ' min)</b><span>Everything from both workouts with one warm-up, heavy lifts first while you are fresh, supersets kept.</span></button>' +
+    (same ? '' : '<button class="alt" data-act="cb-move" data-arg="' + jattr({ drag: a.drag, to: B.d.date }) + '"><b>Just move it to ' + day + '</b><span>Two separate sessions on the same day.</span></button>') +
+    '</div><div class="btns"><button class="btn ghost" data-act="sheet-close">Cancel</button></div>';
+};
+ACTIONS['cb-apply'] = function (a) {
+  var A = cbFind(a.drag), B = cbFind(a.target); closeSheet();
+  if (!A || !B) { toast('Those sessions changed'); return; }
+  var tk = partKeyOf(B.d, B.p);
+  applyOps([{ t: 'remove', key: a.drag }, { t: 'mix', key: tk, with: A.p.key + (a.full ? '+' : '') }], a.full ? 'Combined: full sessions on ' + B.d.dow : 'Combined into one 45-minute session on ' + B.d.dow);
+};
+ACTIONS['cb-move'] = function (a) { closeSheet(); edMove(a.drag, a.to); toast('Moved to ' + E.DOW_LONG[E.dow(a.to)]); };
+/* combined lifts in Edit week: switch length or separate them again */
+function cbRows(w) {
+  var rows = [];
+  w.days.forEach(function (d) {
+    d.parts.forEach(function (p) {
+      if (p.type !== 'strength' || !p.mix) return;
+      var base = String(p.mix).replace(/\+$/, ''), full = base !== p.mix, r = (w.removed || []).filter(function (x) { return x.p.type === 'strength' && x.p.key === base && x.into === d.date; })[0];
+      rows.push({ d: d, p: p, base: base, full: full, rkey: r ? r.key : null, key: partKeyOf(d, p) });
+    });
+  });
+  return rows;
+}
+var _editweek42 = VIEWS.editweek;
+VIEWS.editweek = function () {
+  var h = _editweek42(); if (!App.plan) return h;
+  var n = E.clamp(+App.args[0] || (App.week ? App.week.n : 1), 1, App.plan.weeks.length), w = App.plan.weeks[n - 1];
+  var rows = cbRows(w).filter(function (r) { return r.d.date >= App.today && !partDone(r.d.date, r.p); });
+  var card = rows.map(function (r) {
+    var other = r.full ? r.base : r.base + '+', mins = r.full ? 45 : cbMinutes(r.p, r.base + '+');
+    return '<section class="card cbcard"><div class="eyebrow">Combined lift · ' + r.d.dow + '</div><b>' + esc(r.p.title.replace(/^Combined: /, '')) + '</b><p class="small muted">' + (r.full ? 'Both sessions in full, about ' + r.p.min + ' minutes.' : 'Heavy lifts from both, about 45 minutes.') + '</p>' +
+      '<div class="btns"><button class="btn sm" data-act="cb-len" data-arg="' + jattr({ key: r.key, with: other }) + '">' + (r.full ? 'Trim to 45 min' : 'Make it full (' + mins + ' min)') + '</button>' +
+      (r.rkey ? '<button class="btn sm ghost" data-act="cb-split" data-arg="' + jattr({ key: r.key, rkey: r.rkey }) + '">Separate again</button>' : '') + '</div></section>';
+  }).join('');
+  var tip = '<p class="tiny muted cbtip">Drag a lift onto another lift to combine them into one session.</p>';
+  var i = h.indexOf('<div class="sechead"><h2>Check</h2>');
+  return i > 0 ? h.slice(0, i) + card + tip + h.slice(i) : h + card + tip;
+};
+ACTIONS['cb-len'] = function (a) { applyOps([{ t: 'mix', key: a.key, with: a.with }], /\+$/.test(a.with) ? 'Full sessions' : 'Trimmed to about 45 minutes'); };
+ACTIONS['cb-split'] = function (a) { applyOps([{ t: 'mix', key: a.key, with: null }, { t: 'restore', key: a.rkey }], 'Separated: two sessions again'); };
+App.p42 = { ask: cbAsk };
 
 
 /* ---------------- Garmin polling ---------------- */

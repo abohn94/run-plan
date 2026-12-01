@@ -157,7 +157,7 @@ VIEWS.preview = function () {
   }).join('') + '</div>';
   /* removed this week */
   if (w.removed && w.removed.length) html += '<div class="sechead"><h2>Removed</h2></div><div class="stack tight">' + w.removed.map(function (r) {
-    return '<div class="pvrem t-' + r.p.type + '"><span class="tx"><b>' + esc(r.p.title) + '</b><small>' + E.DOW[E.dow(r.from)] + ' · ' + partSummary(r.p) + '</small></span><button class="btn sm ghost" data-act="pv-alts" data-arg="' + jattr({ key: r.key, s: w.start }) + '">Options</button><button class="btn sm" data-act="pv-restore" data-arg="' + jattr({ key: r.key, type: r.p.type }) + '">Restore</button></div>';
+    return '<div class="pvrem t-' + r.p.type + '"><span class="tx"><b>' + esc(r.p.title) + '</b><small>' + E.DOW[E.dow(r.from)] + ' · ' + (r.into ? 'combined into ' + E.DOW_LONG[E.dow(r.into)] + '\'s lift' : partSummary(r.p)) + '</small></span><button class="btn sm ghost" data-act="pv-alts" data-arg="' + jattr({ key: r.key, s: w.start }) + '">Options</button><button class="btn sm" data-act="pv-restore" data-arg="' + jattr({ key: r.key, type: r.p.type }) + '">Restore</button></div>';
   }).join('') + '</div>';
   /* intensity check */
   var warns = E.weekIntensity(w, st().profile);

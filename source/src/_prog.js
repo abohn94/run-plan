@@ -356,7 +356,7 @@ function runnerGoalSlots(prof) { CUR_SETUP = (prof && prof.liftSetup) || {}; CUR
 var _liftMod0 = liftMod;
 liftMod = function (key, v, mix) {
   var m = _liftMod0(key, v, mix); if (!CUR_LG || !CUR_LG.length || !m || !m.blocks) return m;
-  var keys = [key].concat(mix ? [mix] : []), ch = false;
+  var keys = [key].concat(mix ? [String(mix).replace(/\+$/, '')] : []), ch = false;
   var blocks = m.blocks.map(function (b) {
     if (!/heavy/i.test(b.t)) return b;
     var exs = b.ex.slice();

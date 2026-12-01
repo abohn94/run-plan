@@ -143,7 +143,10 @@ var LIFT = {
 function liftVar(weekN) { return Math.floor(Math.max(0, (weekN || 1) - 1) / 4) % 3; }
 function liftMod(key, v, mix) {
   var a = LIFT_VARS[key], m = a ? a[(v || 0) % a.length] : LIFT[key];
+  /* "B+" = the full combined session: everything from both, no trimming (longer than 45 minutes) */
+  var full = /\+$/.test(mix || ''); if (full) mix = mix.slice(0, -1);
   if (!mix || !LIFT[mix] || mix === key) return m;
+  if (full) return liftFull(m, LIFT_VARS[mix] ? LIFT_VARS[mix][(v || 0) % LIFT_VARS[mix].length] : LIFT[mix], key, v, mix);
   /* combined session: this day's heavy lower lift and push, plus the other day's heavy lower lift and pull; trimmed finishers keep it near 45 minutes */
   var o = LIFT_VARS[mix] ? LIFT_VARS[mix][(v || 0) % LIFT_VARS[mix].length] : LIFT[mix];
   var heavy = function (mm) { var b = mm.blocks.filter(function (x) { return /heavy/i.test(x.t); })[0]; if (b) return b.ex; var ps = mm.blocks.filter(function (x) { return /push|pull|legs/i.test(x.t); }); return ps.map(function (x) { return x.ex[0]; }); };
@@ -161,6 +164,23 @@ function liftMod(key, v, mix) {
   fin = [];
   [finOf(m).reverse(), finOf(o).reverse()].forEach(function (c) { var x = c.filter(function (z) { return !dup(z) && CORE.test(z.n) && !fin.some(function (f) { return f.n === z.n; }); })[0] || c.filter(function (z) { return !dup(z) && !fin.some(function (f) { return f.n === z.n; }); })[0]; if (x) fin.push(x); });
   return { key: key, name: m.name + ' + ' + o.name, focus: 'Combined full body: the heavy lifts from both sessions so nothing is missed this week. Three working sets per lift; keep rests honest to finish in about 45 minutes.', v: v, mix: mix, blocks: [m.blocks[0], { min: 4, t: 'Dynamic power', ex: m.blocks[1] && /power/i.test(m.blocks[1].t) ? m.blocks[1].ex.slice(0, 1) : [] }, { min: 28, t: 'Heavy compounds', ex: lifts }, { min: 8, t: 'Muscle-specific finishers', ex: fin }].filter(function (b) { return b.ex.length; }) };
+}
+/* full combined session: one warm-up, then each block of the first session followed by the matching block of the
+   second (power with power, heavy with heavy, finishers with finishers) so the heavy lifts come while you are fresh.
+   Supersets stay paired; a move that appears in both sessions is done once. */
+function liftFull(m, o, key, v, mix) {
+  var seen = {}, out = [], wu = function (b) { return b && b.ex.length && b.ex.every(function (x) { return x.wu; }); };
+  var mb = m.blocks.slice(), ob = o.blocks.slice();
+  if (wu(mb[0])) out.push(mb.shift()); if (wu(ob[0])) { if (!out.length) out.push(ob[0]); ob.shift(); }
+  out.forEach(function (b) { b.ex.forEach(function (x) { seen[x.n] = 1; }); });
+  var keep = function (b) { var ex = b.ex.filter(function (x) { if (seen[x.n]) return false; seen[x.n] = 1; return true; }); return { b: b, ex: ex, f: b.ex.length ? ex.length / b.ex.length : 0 }; };
+  for (var i = 0; i < Math.max(mb.length, ob.length); i++) {
+    var x = mb[i] ? keep(mb[i]) : null, y = ob[i] ? keep(ob[i]) : null, ex = (x ? x.ex : []).concat(y ? y.ex : []);
+    if (!ex.length) continue;
+    var b0 = (x || y).b, min = Math.round((x ? x.b.min * x.f : 0) + (y ? y.b.min * y.f : 0));
+    out.push({ min: Math.max(3, min), t: b0.t, ex: ex });
+  }
+  return { key: key, name: m.name + ' + ' + o.name, full: true, focus: 'Full combined session: everything from both sessions, heavy lifts first while you are fresh. Plan on about ' + out.reduce(function (a, b) { return a + b.min; }, 0) + ' minutes.', v: v, mix: mix + '+', blocks: out };
 }
 var LIFT_PHASES = [
   { k: 'Base', d: 'Learn the lifts. Moderate loads, higher reps.' },

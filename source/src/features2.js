@@ -358,6 +358,7 @@ ACTIONS.edfix = function (f) {
   if (f.type === 'override') { setOverride(f.date, f.action, 'too many hard days in a row'); toast('Changed to an easy run'); return; }
   if (f.type === 'lift') { Store.edit('overrides', f.date, function (S) { S.overrides[f.date] = { action: 'light lift', lift: 'light', reason: 'long run tomorrow', at: new Date().toISOString() }; }); toast('Lift set to light'); }
 };
+var edDropHook = null, edTapHook = null;   /* set by the combine-lifts feature */
 /* pointer drag (touch and mouse), with tap-to-move as a fallback */
 (function () {
   var drag = null;
@@ -391,6 +392,7 @@ ACTIONS.edfix = function (f) {
     dd.ghost.remove(); dd.el.classList.remove('lifted');
     $$('.edday.over').forEach(function (d) { d.classList.remove('over'); });
     var t = dayAt(e.clientX, e.clientY);
+    if (edDropHook && edDropHook(dd, e, t)) { edMove.justDragged = Date.now(); return; }   /* a lift dropped on another lift: offer to combine */
     if (t && t.dataset.edday !== dd.from) { edMove(dd.key, t.dataset.edday); toast('Moved to ' + E.DOW_LONG[E.dow(t.dataset.edday)]); }
     edMove.justDragged = Date.now();
   }
@@ -399,6 +401,7 @@ ACTIONS.edfix = function (f) {
   document.addEventListener('click', function (e) {
     if (App.view !== 'editweek' || Date.now() - (edMove.justDragged || 0) < 300) return;
     var c = e.target.closest('.edchip');
+    if (c && App.ui.edSel && App.ui.edSel !== c.dataset.edkey && edTapHook && edTapHook(App.ui.edSel, c)) return;
     if (c) { App.ui.edSel = App.ui.edSel === c.dataset.edkey ? null : c.dataset.edkey; render(); return; }
     var d = e.target.closest('[data-edday]');
     if (d && App.ui.edSel) {

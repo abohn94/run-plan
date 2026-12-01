@@ -1342,3 +1342,8 @@ input.i[data-dl] { padding-right: 40px; background-image: url("data:image/svg+xm
 .hillcard .hillrow { border-left: 3px solid var(--line2); padding: 4px 0 4px 10px; }
 .hillcard .hillrow.up { border-left-color: var(--red); }
 .hillcard .hillrow.down { border-left-color: var(--blue); }
+/* combine lifts in Edit week */
+.edchip.combo { outline: 2px dashed var(--green); outline-offset: 2px; }
+.edchip.combo::after { content: 'Combine'; margin-left: auto; font-size: .72rem; font-weight: 700; color: var(--green); }
+.cbcard { display: grid; gap: 4px; margin-top: 10px; } .cbcard .btns { margin-top: 6px; }
+.cbtip { margin: 8px 2px 0; }
