@@ -70,7 +70,7 @@ function zoneLows() {
     if (found) return found;
     /* Garmin's default zones: 50/60/70/80/90% of your highest recorded heart rate */
     var mx = 0; try { mx = E.maxHrSeen ? +E.maxHrSeen(Store.garmin) || 0 : 0; } catch (e) { mx = 0; }
-    if (!mx) ((Store.garmin && Store.garmin.activities) || []).forEach(function (a) { if (a.run && a.maxHR > mx) mx = a.maxHR; });
+    if (!mx) ((Store.garmin && Store.garmin.activities) || []).forEach(function (a) { if (a.run && a.maxHR > mx && a.maxHR <= 220) mx = a.maxHR; });
     return mx ? [0.5, 0.6, 0.7, 0.8, 0.9].map(function (f) { return Math.round(mx * f); }) : null;
   });
 }

@@ -156,7 +156,7 @@ function sessHTML(p, date, zz, opts) {
   var flag = p.moved ? 'Moved from ' + E.fmtDate(p.moved, { weekday: 'short' }) : p.changed ? 'Adjusted' : '';
   var meta = [];
   if (estText(p, zz) && E.isRun(p)) meta.push(estText(p, zz));
-  if (E.isRun(p) && mainPace(p, zz)) meta.push(mainPace(p, zz).replace(' ', '/mi '));
+  if (E.isRun(p) && mainPace(p, zz)) meta.push(mainPace(p, zz).replace(' ', '/mi ') + (mainEffort(p) ? ' · effort ' + mainEffort(p) : ''));
   if (p.type === 'strength') meta.push(E.LIFT_PHASES[p.lp].k + ' loads');
   if (flag) meta.push('<span class="flag">' + flag + '</span>');
   return '<a class="sess t-' + t + (done ? ' done' : '') + '" href="#/day/' + date + '">' + (done ? '<span class="tick" aria-label="Done">✓</span>' : '') +
@@ -166,6 +166,13 @@ function sessHTML(p, date, zz, opts) {
     '<div class="meta">' + meta.join(' · ') + '</div>' +
     (opts.struct !== false && E.isRun(p) ? '<div class="struct">' + structHTML(p, zz) + '</div>' : '') + '</a>';
 }
+function mainZoneOf(p) {
+  var z = null;
+  if (p.type !== 'easy' && p.type !== 'recovery') (p.steps || []).forEach(function (s) { if (!z && (s.k === 'run' || s.k === 'rep') && s.z !== 'F' && s.z !== 'E' && s.z !== 'REC') z = s.z; });
+  return z || (p.type === 'recovery' ? 'REC' : 'E');
+}
+/* suggested effort on Garmin's 1-10 scale for the main part of a run */
+function mainEffort(p) { return E.isRun(p) && p.type !== 'race' ? E.zoneRpe(mainZoneOf(p)) : ''; }
 function mainPace(p, zz) {
   var z = null;
   /* an easy run with strides is still an easy run: show the easy pace, not the strides */
@@ -237,10 +244,10 @@ function heroHTML(x, date, zz) {
   var t = x.type === 'recovery' ? 'recovery' : x.type;
   var done = partDone(date, x);
   var nums = '';
-  if (E.isRun(x)) nums = '<div><b>' + mi(x.mi) + ' mi</b><span>Distance</span></div><div><b>' + estText(x, zz) + '</b><span>Time</span></div>' + (mainPace(x, zz) ? '<div><b>' + mainPace(x, zz).split(' ')[0] + '</b><span>' + esc(mainPace(x, zz).split(' ').slice(1).join(' ')) + ' /mi</span></div>' : '');
+  if (E.isRun(x)) nums = '<div><b>' + mi(x.mi) + ' mi</b><span>Distance</span></div><div><b>' + estText(x, zz) + '</b><span>Time</span></div>' + (mainPace(x, zz) ? '<div><b>' + mainPace(x, zz).split(' ')[0] + '</b><span>' + esc(mainPace(x, zz).split(' ').slice(1).join(' ')) + ' /mi</span></div>' : '') + (mainEffort(x) ? '<div class="eff"><b>' + mainEffort(x) + '<small>/10</small></b><span>Effort</span></div>' : '');
   else if (x.min) nums = '<div><b>' + x.min + ' min</b><span>Duration</span></div>' + (x.type === 'strength' ? '<div><b>' + E.LIFT_PHASES[x.lp].k + '</b><span>Loads</span></div>' : '');
   return '<a class="herow t-' + t + '" href="#/day/' + date + '"><div class="spread"><span class="lab">Today · ' + (TYPE_LABEL[x.type] || x.type) + '</span>' + (done ? '<span class="pill good">Done ✓</span>' : x.changed || x.moved ? '<span class="pill warn adjbtn" role="button" tabindex="0" data-act="why-adjusted" data-arg="' + jattr({ date: date }) + '">Adjusted <i aria-hidden="true">ⓘ</i></span>' : '') + '</div>' +
-    '<h2>' + esc(x.title) + '</h2>' + (nums ? '<div class="nums">' + nums + '</div>' : '<p class="small muted">' + esc(x.note || '') + '</p>') +
+    '<h2>' + esc(x.title) + '</h2>' + (nums ? '<div class="nums' + (nums.indexOf('class="eff"') > 0 ? ' n4' : '') + '">' + nums + '</div>' : '<p class="small muted">' + esc(x.note || '') + '</p>') +
     (E.isRun(x) ? structHTML(x, zz) : '') + '<span class="btn primary" style="justify-self:start">' + (x.type === 'rest' ? 'Recovery tips' : done ? 'View workout' : 'View workout') + '</span></a>';
 }
 
@@ -387,7 +394,7 @@ function partDetail(x, date, w, zz, l, idx) {
     if (x.purpose) body += '<p class="small"><b>Why:</b> ' + esc(x.purpose) + '</p>';
     var hr = zz && zz.hr;
     body += '<ol class="steps">' + E.describe(x, zz).map(function (s) {
-      var h = hr && s.z && hr[s.z] ? ' · ' + (hr[s.z][0] ? hr[s.z][0] + '–' : '<') + hr[s.z][1] + ' bpm' : '';
+      var h = (s.rpe ? ' · effort ' + s.rpe : '') + (hr && s.z && hr[s.z] ? ' · ' + (hr[s.z][0] ? hr[s.z][0] + '–' : '<') + hr[s.z][1] + ' bpm' : '');
       return '<li><span class="z" style="background:' + (Z_COLOR[s.z] || 'var(--green)') + '"></span><span>' + esc(s.text) + '</span><span class="pc">' + (s.pace || (s.kind === 'wu' || s.kind === 'cd' ? (zz && zz.E ? pace(zz.E[0]) + '–' + pace(zz.E[1]) : '') : '')) + '<span class="muted">' + h + '</span></span>' + (s.rec ? '<span class="rc">' + esc(s.rec) + '</span>' : '') + '</li>';
     }).join('') + '</ol>';
     if (x.note) body += '<p class="small muted">' + esc(x.note) + '</p>';
@@ -503,9 +510,9 @@ VIEWS.zones = function () {
   var w = App.week, zz = w.zonesAdj, an = App.an, hr = zz.hr;
   var rows = [['REC', 'Recovery', 'Very easy, the day after hard efforts'], ['E', 'Easy / long', 'Conversational, full sentences'], ['S', 'Steady', 'Comfortably brisk'], ['M', 'Marathon pace', 'Your current marathon fitness'], ['G', 'Goal race pace', w.event ? esc(w.event.name) + ' goal' : 'Next race goal'], ['T', 'Threshold', 'Comfortably hard, ~1-hour race effort'], ['I', 'Interval', 'About 5K effort'], ['R', 'Strides', 'Fast but relaxed']];
   var html = '<div class="pagehead"><h1>Pace & HR zones</h1><p>Week ' + w.n + '. Paces grow with your planned fitness and update from races, time trials, threshold tests, VO2max and how your runs feel.</p></div>';
-  html += '<section class="card"><div class="scroll"><table class="t"><thead><tr><th>Zone</th><th>Pace /mi</th>' + (hr ? '<th>Heart rate</th>' : '') + '<th>Feel</th></tr></thead><tbody>' + rows.map(function (r) {
+  html += '<section class="card"><div class="scroll"><table class="t"><thead><tr><th>Zone</th><th>Pace /mi</th><th>Effort</th>' + (hr ? '<th>Heart rate</th>' : '') + '<th>Feel</th></tr></thead><tbody>' + rows.map(function (r) {
     var z = zz[r[0]], h = hr && hr[r[0]];
-    return '<tr><td><span class="dot" style="background:' + Z_COLOR[r[0]] + '"></span> ' + r[1] + '</td><td class="mono">' + (z ? pace(z[0]) + '–' + pace(z[1]) : '–') + '</td>' + (hr ? '<td class="mono">' + (h ? (h[0] ? h[0] + '–' : '<') + h[1] : '–') + '</td>' : '') + '<td class="small muted">' + r[2] + '</td></tr>';
+    return '<tr><td><span class="dot" style="background:' + Z_COLOR[r[0]] + '"></span> ' + r[1] + '</td><td class="mono">' + (z ? pace(z[0]) + '–' + pace(z[1]) : '–') + '</td><td class="mono">' + (E.zoneRpe(r[0]) || '–') + '</td>' + (hr ? '<td class="mono">' + (h ? (h[0] ? h[0] + '–' : '<') + h[1] : '–') + '</td>' : '') + '<td class="small muted">' + r[2] + '</td></tr>';
   }).join('') + '</tbody></table></div></section>';
   html += '<section class="card"><div class="spread"><h3>Fitness</h3><span class="pill teal">VDOT ' + (an.vNow ? an.vNow.toFixed(1) : '–') + '</span></div>' +
     '<div class="grid4" style="margin-top:8px">' + [['5K', an.proj.k5], ['10K', an.proj.k10], ['Half', an.proj.half], ['Marathon', an.proj.full]].map(function (x) { return '<div class="metric"><span>' + x[0] + '</span><b class="mono" style="font-size:1rem">' + E.clock(x[1]) + '</b><em>predicted</em></div>'; }).join('') + '</div>' +

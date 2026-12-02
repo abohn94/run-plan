@@ -87,3 +87,14 @@ VIEWS.editweek = function () {
 ACTIONS['cb-len'] = function (a) { applyOps([{ t: 'mix', key: a.key, with: a.with }], /\+$/.test(a.with) ? 'Full sessions' : 'Trimmed to about 45 minutes'); };
 ACTIONS['cb-split'] = function (a) { applyOps([{ t: 'mix', key: a.key, with: null }, { t: 'restore', key: a.rkey }], 'Separated: two sessions again'); };
 App.p42 = { ask: cbAsk };
+
+/* ================= Effort next to every pace =================
+   Each pace comes with a suggested effort on the same 1-10 scale you rate runs on in Garmin (2 easy, 3 moderate,
+   5 hard, 7 very hard), so you can run by feel when the paces don't match the day. The zones page explains the scale. */
+var _zones42 = VIEWS.zones;
+VIEWS.zones = function () {
+  var h = _zones42(); if (!App.plan) return h;
+  var note = '<p class="small muted effnote">Effort uses the same 1–10 scale you rate runs on in Garmin Connect: <b>2</b> easy, <b>3</b> moderate, <b>5</b> hard, <b>7</b> very hard, <b>10</b> all out. When pace and effort disagree, trust effort and heart rate.</p>';
+  var i = h.indexOf('</div>', h.indexOf('class="pagehead"'));
+  return i > 0 ? h.slice(0, i + 6) + note + h.slice(i + 6) : note + h;
+};

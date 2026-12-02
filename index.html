@@ -1368,6 +1368,9 @@ input.i[data-dl] { padding-right: 40px; background-image: url("data:image/svg+xm
 .edchip.combo::after { content: 'Combine'; margin-left: auto; font-size: .72rem; font-weight: 700; color: var(--green); }
 .cbcard { display: grid; gap: 4px; margin-top: 10px; } .cbcard .btns { margin-top: 6px; }
 .cbtip { margin: 8px 2px 0; }
+/* hero with distance, time, pace and effort: one row at phone width */
+.herow .nums.n4 { gap: 12px; flex-wrap: nowrap; } .herow .nums.n4 div { min-width: 0; } .herow .nums.n4 div b { font-size: 1.2rem; white-space: nowrap; }
+.herow .nums div.eff b small { font-size: .7rem; font-weight: 700; color: var(--muted); margin-left: 1px; }
 
 </style>
 </head>
@@ -3489,11 +3492,15 @@ function analyze(plan, st, garmin) {
   if (!runs.length) note('info', 'No runs logged yet', 'Runs from your Garmin appear automatically after each sync. Rate how they felt and your paces tune themselves.');
   return res;
 }
+/* highest believable max heart rate from your runs in the last year: sensor spikes are thrown out (anything over 220, or a
+   reading more than 6% above the next highest, like a 245 from a wrist sensor glitch) */
 function maxHrSeen(g) {
   if (!g || !g.activities) return null;
-  var m = 0;
-  g.activities.forEach(function (a) { if (a.run && a.maxHR > m) m = a.maxHR; });
-  return m >= 150 ? m : null;
+  var cut = addD(today(), -365), mx = g.activities.filter(function (a) { return a.run && +a.maxHR > 0 && (!a.date || a.date >= cut); }).map(function (a) { return +a.maxHR; }).sort(function (p, q) { return q - p; });
+  if (!mx.length) mx = g.activities.filter(function (a) { return a.run && +a.maxHR > 0; }).map(function (a) { return +a.maxHR; }).sort(function (p, q) { return q - p; });
+  while (mx.length > 1 && (mx[0] > 220 || mx[0] > mx[1] * 1.06)) mx.shift();
+  var m = mx[0] || 0;
+  return m >= 150 && m <= 220 ? m : null;
 }
 
 /* Walks are never runs. A walk recorded with a running profile (e.g. "Treadmill Running" at 18 min/mi and 96 steps/min)
@@ -4322,7 +4329,7 @@ function fitItems(p, zz) {
   function dur(o) { return o.mi != null ? { dm: Math.round(o.mi * MI_M) } : o.m != null ? { dm: o.m } : o.min != null ? { ds: Math.round(o.min * 60) } : o.sec != null ? { ds: o.sec } : {}; }
   (p.steps || []).forEach(function (s) {
     if (s.k === 'rep') {
-      var w = Object.assign({ kind: 'interval', pace: paceOf(s.z), name: 'Rep', notes: s.effort || ZONE_NAME[s.z] || '' }, dur(s.work));
+      var w = Object.assign({ kind: 'interval', pace: paceOf(s.z), name: 'Rep', notes: (s.effort || ZONE_NAME[s.z] || '') + (zoneRpe(s.z) ? ', effort ' + zoneRpe(s.z) + '/10' : '') }, dur(s.work));
       var r = Object.assign({ kind: 'recovery', pace: null, name: s.rec && s.rec.walk ? 'Walk' : 'Recover', notes: 'Easy' }, dur(s.rec || { sec: 60 }));
       items.push({ repeat: s.n, steps: [w, r] });
     } else {
@@ -4361,6 +4368,13 @@ function describe(p, zz) {
     return { kind: 'run', text: amt(s) + ' ' + (s.label ? s.label : ZONE_NAME[s.z]), pace: pt, z: s.z };
   }).filter(Boolean);
 }
+/* suggested effort for each zone on Garmin's 1-10 perceived-effort scale (2 easy, 3 moderate, 5 hard, 7 very hard):
+   the same scale you rate runs on, so you can run by feel when the paces don't match the day */
+var ZONE_RPE = { REC: '1–2', E: '2–3', S: '3–4', M: '4', G: '4–5', H: '4–5', ST: '4–5', T: '5–6', I: '7', R: '6–7', F: '' };
+function zoneRpe(z) { return ZONE_RPE[z] || ''; }
+function describeRpe(arr) { return arr.map(function (d) { d.rpe = zoneRpe(d.kind === 'wu' || d.kind === 'cd' ? 'E' : d.z); return d; }); }
+var _describe0 = describe;
+describe = function (p, zz) { return describeRpe(_describe0(p, zz)); };
 /* bar chart blocks for the workout structure view: [{w (relative duration), h (0-1 intensity), z}] */
 var INT_H = { REC: 0.22, E: 0.3, S: 0.5, M: 0.6, G: 0.65, H: 0.65, ST: 0.68, T: 0.75, I: 0.9, R: 1, F: 0.7 };
 function structure(p, zz) {
@@ -4673,7 +4687,7 @@ function applyDaylight(w, st, zz) {
 /* ---------------- exports ---------------- */
 var api = {
   SP_GOALS: SP_GOALS, SP_EMPH: SP_EMPH, SP_POOL: SP_POOL, SP_SPLIT: SP_SPLIT, CARDIO: CARDIO, buildProgram: buildProgram, programOf: programOf, spDefaults: spDefaults, cardioSwap: cardioSwap, progNext: progNext, calFor: calFor, calPending: calPending, terrain: terrain, terrainReview: terrainReview, GOAL_LIFTS: GOAL_LIFTS, spStartLb: spStartLb, ladderNext: ladderNext,
-  MI_M: MI_M, DOW: DOW, DOW_LONG: DOW_LONG, DIST: DIST, METHODS: METHODS, STATUS: STATUS, LIFT: LIFT, LIFT_VARS: LIFT_VARS, liftVar: liftVar, liftMod: liftMod, LIFT_PHASES: LIFT_PHASES, ZONE_NAME: ZONE_NAME,
+  MI_M: MI_M, DOW: DOW, DOW_LONG: DOW_LONG, DIST: DIST, METHODS: METHODS, STATUS: STATUS, LIFT: LIFT, LIFT_VARS: LIFT_VARS, liftVar: liftVar, liftMod: liftMod, LIFT_PHASES: LIFT_PHASES, ZONE_NAME: ZONE_NAME, ZONE_RPE: ZONE_RPE, zoneRpe: zoneRpe,
   ds: ds, pd: pd, addD: addD, dow: dow, monday: monday, diffD: diffD, today: today, fmtDate: fmtDate,
   clamp: clamp, round1: round1, half: half, mean: mean, clock: clock, fmtPace: fmtPace, parseClock: parseClock,
   vdotOf: vdotOf, walkMets: walkMets, markWalks: markWalks, isWalkAct: isWalkAct, paceAt: paceAt, predict: predict, grade: grade, ageOf: ageOf, isMasters: isMasters, zones: zones, distOf: distOf, goalVdot: goalVdot, vdotFromEasy: vdotFromEasy,
@@ -5269,7 +5283,7 @@ function sessHTML(p, date, zz, opts) {
   var flag = p.moved ? 'Moved from ' + E.fmtDate(p.moved, { weekday: 'short' }) : p.changed ? 'Adjusted' : '';
   var meta = [];
   if (estText(p, zz) && E.isRun(p)) meta.push(estText(p, zz));
-  if (E.isRun(p) && mainPace(p, zz)) meta.push(mainPace(p, zz).replace(' ', '/mi '));
+  if (E.isRun(p) && mainPace(p, zz)) meta.push(mainPace(p, zz).replace(' ', '/mi ') + (mainEffort(p) ? ' · effort ' + mainEffort(p) : ''));
   if (p.type === 'strength') meta.push(E.LIFT_PHASES[p.lp].k + ' loads');
   if (flag) meta.push('<span class="flag">' + flag + '</span>');
   return '<a class="sess t-' + t + (done ? ' done' : '') + '" href="#/day/' + date + '">' + (done ? '<span class="tick" aria-label="Done">✓</span>' : '') +
@@ -5279,6 +5293,13 @@ function sessHTML(p, date, zz, opts) {
     '<div class="meta">' + meta.join(' · ') + '</div>' +
     (opts.struct !== false && E.isRun(p) ? '<div class="struct">' + structHTML(p, zz) + '</div>' : '') + '</a>';
 }
+function mainZoneOf(p) {
+  var z = null;
+  if (p.type !== 'easy' && p.type !== 'recovery') (p.steps || []).forEach(function (s) { if (!z && (s.k === 'run' || s.k === 'rep') && s.z !== 'F' && s.z !== 'E' && s.z !== 'REC') z = s.z; });
+  return z || (p.type === 'recovery' ? 'REC' : 'E');
+}
+/* suggested effort on Garmin's 1-10 scale for the main part of a run */
+function mainEffort(p) { return E.isRun(p) && p.type !== 'race' ? E.zoneRpe(mainZoneOf(p)) : ''; }
 function mainPace(p, zz) {
   var z = null;
   /* an easy run with strides is still an easy run: show the easy pace, not the strides */
@@ -5350,10 +5371,10 @@ function heroHTML(x, date, zz) {
   var t = x.type === 'recovery' ? 'recovery' : x.type;
   var done = partDone(date, x);
   var nums = '';
-  if (E.isRun(x)) nums = '<div><b>' + mi(x.mi) + ' mi</b><span>Distance</span></div><div><b>' + estText(x, zz) + '</b><span>Time</span></div>' + (mainPace(x, zz) ? '<div><b>' + mainPace(x, zz).split(' ')[0] + '</b><span>' + esc(mainPace(x, zz).split(' ').slice(1).join(' ')) + ' /mi</span></div>' : '');
+  if (E.isRun(x)) nums = '<div><b>' + mi(x.mi) + ' mi</b><span>Distance</span></div><div><b>' + estText(x, zz) + '</b><span>Time</span></div>' + (mainPace(x, zz) ? '<div><b>' + mainPace(x, zz).split(' ')[0] + '</b><span>' + esc(mainPace(x, zz).split(' ').slice(1).join(' ')) + ' /mi</span></div>' : '') + (mainEffort(x) ? '<div class="eff"><b>' + mainEffort(x) + '<small>/10</small></b><span>Effort</span></div>' : '');
   else if (x.min) nums = '<div><b>' + x.min + ' min</b><span>Duration</span></div>' + (x.type === 'strength' ? '<div><b>' + E.LIFT_PHASES[x.lp].k + '</b><span>Loads</span></div>' : '');
   return '<a class="herow t-' + t + '" href="#/day/' + date + '"><div class="spread"><span class="lab">Today · ' + (TYPE_LABEL[x.type] || x.type) + '</span>' + (done ? '<span class="pill good">Done ✓</span>' : x.changed || x.moved ? '<span class="pill warn adjbtn" role="button" tabindex="0" data-act="why-adjusted" data-arg="' + jattr({ date: date }) + '">Adjusted <i aria-hidden="true">ⓘ</i></span>' : '') + '</div>' +
-    '<h2>' + esc(x.title) + '</h2>' + (nums ? '<div class="nums">' + nums + '</div>' : '<p class="small muted">' + esc(x.note || '') + '</p>') +
+    '<h2>' + esc(x.title) + '</h2>' + (nums ? '<div class="nums' + (nums.indexOf('class="eff"') > 0 ? ' n4' : '') + '">' + nums + '</div>' : '<p class="small muted">' + esc(x.note || '') + '</p>') +
     (E.isRun(x) ? structHTML(x, zz) : '') + '<span class="btn primary" style="justify-self:start">' + (x.type === 'rest' ? 'Recovery tips' : done ? 'View workout' : 'View workout') + '</span></a>';
 }
 
@@ -5500,7 +5521,7 @@ function partDetail(x, date, w, zz, l, idx) {
     if (x.purpose) body += '<p class="small"><b>Why:</b> ' + esc(x.purpose) + '</p>';
     var hr = zz && zz.hr;
     body += '<ol class="steps">' + E.describe(x, zz).map(function (s) {
-      var h = hr && s.z && hr[s.z] ? ' · ' + (hr[s.z][0] ? hr[s.z][0] + '–' : '<') + hr[s.z][1] + ' bpm' : '';
+      var h = (s.rpe ? ' · effort ' + s.rpe : '') + (hr && s.z && hr[s.z] ? ' · ' + (hr[s.z][0] ? hr[s.z][0] + '–' : '<') + hr[s.z][1] + ' bpm' : '');
       return '<li><span class="z" style="background:' + (Z_COLOR[s.z] || 'var(--green)') + '"></span><span>' + esc(s.text) + '</span><span class="pc">' + (s.pace || (s.kind === 'wu' || s.kind === 'cd' ? (zz && zz.E ? pace(zz.E[0]) + '–' + pace(zz.E[1]) : '') : '')) + '<span class="muted">' + h + '</span></span>' + (s.rec ? '<span class="rc">' + esc(s.rec) + '</span>' : '') + '</li>';
     }).join('') + '</ol>';
     if (x.note) body += '<p class="small muted">' + esc(x.note) + '</p>';
@@ -5616,9 +5637,9 @@ VIEWS.zones = function () {
   var w = App.week, zz = w.zonesAdj, an = App.an, hr = zz.hr;
   var rows = [['REC', 'Recovery', 'Very easy, the day after hard efforts'], ['E', 'Easy / long', 'Conversational, full sentences'], ['S', 'Steady', 'Comfortably brisk'], ['M', 'Marathon pace', 'Your current marathon fitness'], ['G', 'Goal race pace', w.event ? esc(w.event.name) + ' goal' : 'Next race goal'], ['T', 'Threshold', 'Comfortably hard, ~1-hour race effort'], ['I', 'Interval', 'About 5K effort'], ['R', 'Strides', 'Fast but relaxed']];
   var html = '<div class="pagehead"><h1>Pace & HR zones</h1><p>Week ' + w.n + '. Paces grow with your planned fitness and update from races, time trials, threshold tests, VO2max and how your runs feel.</p></div>';
-  html += '<section class="card"><div class="scroll"><table class="t"><thead><tr><th>Zone</th><th>Pace /mi</th>' + (hr ? '<th>Heart rate</th>' : '') + '<th>Feel</th></tr></thead><tbody>' + rows.map(function (r) {
+  html += '<section class="card"><div class="scroll"><table class="t"><thead><tr><th>Zone</th><th>Pace /mi</th><th>Effort</th>' + (hr ? '<th>Heart rate</th>' : '') + '<th>Feel</th></tr></thead><tbody>' + rows.map(function (r) {
     var z = zz[r[0]], h = hr && hr[r[0]];
-    return '<tr><td><span class="dot" style="background:' + Z_COLOR[r[0]] + '"></span> ' + r[1] + '</td><td class="mono">' + (z ? pace(z[0]) + '–' + pace(z[1]) : '–') + '</td>' + (hr ? '<td class="mono">' + (h ? (h[0] ? h[0] + '–' : '<') + h[1] : '–') + '</td>' : '') + '<td class="small muted">' + r[2] + '</td></tr>';
+    return '<tr><td><span class="dot" style="background:' + Z_COLOR[r[0]] + '"></span> ' + r[1] + '</td><td class="mono">' + (z ? pace(z[0]) + '–' + pace(z[1]) : '–') + '</td><td class="mono">' + (E.zoneRpe(r[0]) || '–') + '</td>' + (hr ? '<td class="mono">' + (h ? (h[0] ? h[0] + '–' : '<') + h[1] : '–') + '</td>' : '') + '<td class="small muted">' + r[2] + '</td></tr>';
   }).join('') + '</tbody></table></div></section>';
   html += '<section class="card"><div class="spread"><h3>Fitness</h3><span class="pill teal">VDOT ' + (an.vNow ? an.vNow.toFixed(1) : '–') + '</span></div>' +
     '<div class="grid4" style="margin-top:8px">' + [['5K', an.proj.k5], ['10K', an.proj.k10], ['Half', an.proj.half], ['Marathon', an.proj.full]].map(function (x) { return '<div class="metric"><span>' + x[0] + '</span><b class="mono" style="font-size:1rem">' + E.clock(x[1]) + '</b><em>predicted</em></div>'; }).join('') + '</div>' +
@@ -8981,7 +9002,7 @@ VIEWS.zones = function () {
   var bub = '<div class="zbasis">' + basis.join('') + '</div><p class="tiny muted" style="margin:-4px 2px 4px">These update on their own as your threshold, VO2 max, races and runs show new fitness.</p><div class="zgrid">' + ZONE_ROWS.map(function (r) {
     var z = zz[r[0]], hz = hr && hr[r[0]], feel = r[0] === 'G' ? (w.event ? esc(w.event.name) + ' goal pace.' : 'Your next race goal.') + ' Practise it so race day feels familiar.' : r[2];
     return '<div class="zb" style="--c:' + Z_COLOR[r[0]] + '"><div class="zh"><b>' + r[1] + '</b><span class="zc">' + r[0] + '</span></div>' +
-      '<div class="zv"><div><span>Pace /mi</span><b>' + (z ? pace(z[0]) + '–' + pace(z[1]) : '–') + '</b></div><div><span>Heart rate</span><b>' + (hz ? (hz[0] ? hz[0] + '–' : '<') + hz[1] : '–') + '</b></div><div><span>Effort</span><b>' + r[3] + '<small>/10</small></b></div></div>' +
+      '<div class="zv"><div><span>Pace /mi</span><b>' + (z ? pace(z[0]) + '–' + pace(z[1]) : '–') + '</b></div><div><span>Heart rate</span><b>' + (hz ? (hz[0] ? hz[0] + '–' : '<') + hz[1] : '–') + '</b></div><div><span>Effort</span><b>' + (E.zoneRpe(r[0]) || r[3]) + '<small>/10</small></b></div></div>' +
       '<p class="zf">' + feel + '</p></div>';
   }).join('') + '</div>';
   h = h.replace(/<section class="card"><div class="scroll"><table class="t"><thead><tr><th>Zone<\/th>[\s\S]*?<\/section>/, bub);
@@ -13149,7 +13170,7 @@ function zoneLows() {
     if (found) return found;
     /* Garmin's default zones: 50/60/70/80/90% of your highest recorded heart rate */
     var mx = 0; try { mx = E.maxHrSeen ? +E.maxHrSeen(Store.garmin) || 0 : 0; } catch (e) { mx = 0; }
-    if (!mx) ((Store.garmin && Store.garmin.activities) || []).forEach(function (a) { if (a.run && a.maxHR > mx) mx = a.maxHR; });
+    if (!mx) ((Store.garmin && Store.garmin.activities) || []).forEach(function (a) { if (a.run && a.maxHR > mx && a.maxHR <= 220) mx = a.maxHR; });
     return mx ? [0.5, 0.6, 0.7, 0.8, 0.9].map(function (f) { return Math.round(mx * f); }) : null;
   });
 }
@@ -16316,6 +16337,17 @@ VIEWS.editweek = function () {
 ACTIONS['cb-len'] = function (a) { applyOps([{ t: 'mix', key: a.key, with: a.with }], /\+$/.test(a.with) ? 'Full sessions' : 'Trimmed to about 45 minutes'); };
 ACTIONS['cb-split'] = function (a) { applyOps([{ t: 'mix', key: a.key, with: null }, { t: 'restore', key: a.rkey }], 'Separated: two sessions again'); };
 App.p42 = { ask: cbAsk };
+
+/* ================= Effort next to every pace =================
+   Each pace comes with a suggested effort on the same 1-10 scale you rate runs on in Garmin (2 easy, 3 moderate,
+   5 hard, 7 very hard), so you can run by feel when the paces don't match the day. The zones page explains the scale. */
+var _zones42 = VIEWS.zones;
+VIEWS.zones = function () {
+  var h = _zones42(); if (!App.plan) return h;
+  var note = '<p class="small muted effnote">Effort uses the same 1–10 scale you rate runs on in Garmin Connect: <b>2</b> easy, <b>3</b> moderate, <b>5</b> hard, <b>7</b> very hard, <b>10</b> all out. When pace and effort disagree, trust effort and heart rate.</p>';
+  var i = h.indexOf('</div>', h.indexOf('class="pagehead"'));
+  return i > 0 ? h.slice(0, i + 6) + note + h.slice(i + 6) : note + h;
+};
 
 
 /* ---------------- Garmin polling ---------------- */

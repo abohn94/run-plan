@@ -1895,11 +1895,15 @@ function analyze(plan, st, garmin) {
   if (!runs.length) note('info', 'No runs logged yet', 'Runs from your Garmin appear automatically after each sync. Rate how they felt and your paces tune themselves.');
   return res;
 }
+/* highest believable max heart rate from your runs in the last year: sensor spikes are thrown out (anything over 220, or a
+   reading more than 6% above the next highest, like a 245 from a wrist sensor glitch) */
 function maxHrSeen(g) {
   if (!g || !g.activities) return null;
-  var m = 0;
-  g.activities.forEach(function (a) { if (a.run && a.maxHR > m) m = a.maxHR; });
-  return m >= 150 ? m : null;
+  var cut = addD(today(), -365), mx = g.activities.filter(function (a) { return a.run && +a.maxHR > 0 && (!a.date || a.date >= cut); }).map(function (a) { return +a.maxHR; }).sort(function (p, q) { return q - p; });
+  if (!mx.length) mx = g.activities.filter(function (a) { return a.run && +a.maxHR > 0; }).map(function (a) { return +a.maxHR; }).sort(function (p, q) { return q - p; });
+  while (mx.length > 1 && (mx[0] > 220 || mx[0] > mx[1] * 1.06)) mx.shift();
+  var m = mx[0] || 0;
+  return m >= 150 && m <= 220 ? m : null;
 }
 
 /* Walks are never runs. A walk recorded with a running profile (e.g. "Treadmill Running" at 18 min/mi and 96 steps/min)
@@ -2173,7 +2177,7 @@ function fitItems(p, zz) {
   function dur(o) { return o.mi != null ? { dm: Math.round(o.mi * MI_M) } : o.m != null ? { dm: o.m } : o.min != null ? { ds: Math.round(o.min * 60) } : o.sec != null ? { ds: o.sec } : {}; }
   (p.steps || []).forEach(function (s) {
     if (s.k === 'rep') {
-      var w = Object.assign({ kind: 'interval', pace: paceOf(s.z), name: 'Rep', notes: s.effort || ZONE_NAME[s.z] || '' }, dur(s.work));
+      var w = Object.assign({ kind: 'interval', pace: paceOf(s.z), name: 'Rep', notes: (s.effort || ZONE_NAME[s.z] || '') + (zoneRpe(s.z) ? ', effort ' + zoneRpe(s.z) + '/10' : '') }, dur(s.work));
       var r = Object.assign({ kind: 'recovery', pace: null, name: s.rec && s.rec.walk ? 'Walk' : 'Recover', notes: 'Easy' }, dur(s.rec || { sec: 60 }));
       items.push({ repeat: s.n, steps: [w, r] });
     } else {
@@ -2212,6 +2216,13 @@ function describe(p, zz) {
     return { kind: 'run', text: amt(s) + ' ' + (s.label ? s.label : ZONE_NAME[s.z]), pace: pt, z: s.z };
   }).filter(Boolean);
 }
+/* suggested effort for each zone on Garmin's 1-10 perceived-effort scale (2 easy, 3 moderate, 5 hard, 7 very hard):
+   the same scale you rate runs on, so you can run by feel when the paces don't match the day */
+var ZONE_RPE = { REC: '1–2', E: '2–3', S: '3–4', M: '4', G: '4–5', H: '4–5', ST: '4–5', T: '5–6', I: '7', R: '6–7', F: '' };
+function zoneRpe(z) { return ZONE_RPE[z] || ''; }
+function describeRpe(arr) { return arr.map(function (d) { d.rpe = zoneRpe(d.kind === 'wu' || d.kind === 'cd' ? 'E' : d.z); return d; }); }
+var _describe0 = describe;
+describe = function (p, zz) { return describeRpe(_describe0(p, zz)); };
 /* bar chart blocks for the workout structure view: [{w (relative duration), h (0-1 intensity), z}] */
 var INT_H = { REC: 0.22, E: 0.3, S: 0.5, M: 0.6, G: 0.65, H: 0.65, ST: 0.68, T: 0.75, I: 0.9, R: 1, F: 0.7 };
 function structure(p, zz) {
@@ -2524,7 +2535,7 @@ function applyDaylight(w, st, zz) {
 /* ---------------- exports ---------------- */
 var api = {
   SP_GOALS: SP_GOALS, SP_EMPH: SP_EMPH, SP_POOL: SP_POOL, SP_SPLIT: SP_SPLIT, CARDIO: CARDIO, buildProgram: buildProgram, programOf: programOf, spDefaults: spDefaults, cardioSwap: cardioSwap, progNext: progNext, calFor: calFor, calPending: calPending, terrain: terrain, terrainReview: terrainReview, GOAL_LIFTS: GOAL_LIFTS, spStartLb: spStartLb, ladderNext: ladderNext,
-  MI_M: MI_M, DOW: DOW, DOW_LONG: DOW_LONG, DIST: DIST, METHODS: METHODS, STATUS: STATUS, LIFT: LIFT, LIFT_VARS: LIFT_VARS, liftVar: liftVar, liftMod: liftMod, LIFT_PHASES: LIFT_PHASES, ZONE_NAME: ZONE_NAME,
+  MI_M: MI_M, DOW: DOW, DOW_LONG: DOW_LONG, DIST: DIST, METHODS: METHODS, STATUS: STATUS, LIFT: LIFT, LIFT_VARS: LIFT_VARS, liftVar: liftVar, liftMod: liftMod, LIFT_PHASES: LIFT_PHASES, ZONE_NAME: ZONE_NAME, ZONE_RPE: ZONE_RPE, zoneRpe: zoneRpe,
   ds: ds, pd: pd, addD: addD, dow: dow, monday: monday, diffD: diffD, today: today, fmtDate: fmtDate,
   clamp: clamp, round1: round1, half: half, mean: mean, clock: clock, fmtPace: fmtPace, parseClock: parseClock,
   vdotOf: vdotOf, walkMets: walkMets, markWalks: markWalks, isWalkAct: isWalkAct, paceAt: paceAt, predict: predict, grade: grade, ageOf: ageOf, isMasters: isMasters, zones: zones, distOf: distOf, goalVdot: goalVdot, vdotFromEasy: vdotFromEasy,

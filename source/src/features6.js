@@ -380,7 +380,7 @@ VIEWS.zones = function () {
   var bub = '<div class="zbasis">' + basis.join('') + '</div><p class="tiny muted" style="margin:-4px 2px 4px">These update on their own as your threshold, VO2 max, races and runs show new fitness.</p><div class="zgrid">' + ZONE_ROWS.map(function (r) {
     var z = zz[r[0]], hz = hr && hr[r[0]], feel = r[0] === 'G' ? (w.event ? esc(w.event.name) + ' goal pace.' : 'Your next race goal.') + ' Practise it so race day feels familiar.' : r[2];
     return '<div class="zb" style="--c:' + Z_COLOR[r[0]] + '"><div class="zh"><b>' + r[1] + '</b><span class="zc">' + r[0] + '</span></div>' +
-      '<div class="zv"><div><span>Pace /mi</span><b>' + (z ? pace(z[0]) + '–' + pace(z[1]) : '–') + '</b></div><div><span>Heart rate</span><b>' + (hz ? (hz[0] ? hz[0] + '–' : '<') + hz[1] : '–') + '</b></div><div><span>Effort</span><b>' + r[3] + '<small>/10</small></b></div></div>' +
+      '<div class="zv"><div><span>Pace /mi</span><b>' + (z ? pace(z[0]) + '–' + pace(z[1]) : '–') + '</b></div><div><span>Heart rate</span><b>' + (hz ? (hz[0] ? hz[0] + '–' : '<') + hz[1] : '–') + '</b></div><div><span>Effort</span><b>' + (E.zoneRpe(r[0]) || r[3]) + '<small>/10</small></b></div></div>' +
       '<p class="zf">' + feel + '</p></div>';
   }).join('') + '</div>';
   h = h.replace(/<section class="card"><div class="scroll"><table class="t"><thead><tr><th>Zone<\/th>[\s\S]*?<\/section>/, bub);
