@@ -92,10 +92,12 @@ function hrZones(lthr, maxHr) {
 /* ---------- heart-rate zones for the watch: anchored on lactate threshold, cross-checked with heart-rate reserve ----------
    anchors: lactate threshold HR (Garmin's detection or a test), max HR (your highest believable reading in the last year,
    with sensor spikes thrown out), resting HR (30-day median). Five zones for Garmin, in bpm. */
-function hrAnchors(garmin, extra) {
+function hrAnchors(garmin, extra, metrics) {
   var g = garmin || {}, x = extra || {}, lthr = null, lsrc = '', at = '';
   if (x.lt && x.lt.hr) { lthr = +x.lt.hr; lsrc = 'Garmin threshold detection'; at = x.lt.date || ''; }
   else { var lh = (g.fitness && g.fitness.ltHr) || {}, ks = Object.keys(lh).sort(); if (ks.length) { lthr = +lh[ks[ks.length - 1]]; lsrc = 'Garmin threshold detection'; at = ks[ks.length - 1]; } }
+  /* a threshold heart rate you chose in the app (from the cross-check) wins until Garmin detects a newer one */
+  (metrics || []).forEach(function (m) { if (m && m.ltCheck && +m.ltHr > 100 && m.date && (!at || m.date > at)) { lthr = +m.ltHr; lsrc = 'your hard efforts (app cross-check)'; at = m.date; } });
   var cut = addD(today(), -365), mx = (g.activities || []).filter(function (a) { return a.run && a.maxHR && a.date >= cut; }).map(function (a) { return { v: +a.maxHR, d: a.date }; }).sort(function (p, q) { return q.v - p.v; });
   var dropped = [];
   while (mx.length > 1 && (mx[0].v > 220 || mx[0].v > mx[1].v * 1.06)) dropped.push(mx.shift());
@@ -1896,6 +1898,65 @@ function analyze(plan, st, garmin) {
   if (!runs.length) note('info', 'No runs logged yet', 'Runs from your Garmin appear automatically after each sync. Rate how they felt and your paces tune themselves.');
   return res;
 }
+/* ---------- threshold heart rate cross-check ----------
+   Garmin's lactate threshold heart rate sets your zones. This checks it against your own hard efforts, which is the
+   only data that says much about threshold (easy-run heart rate swings too much day to day on a wrist sensor):
+   1. races and time trials: average heart rate once settled (after the first 5 minutes), scaled by how long the effort
+      lasted. A 20-minute 5K runs a little above threshold (Friel: about 103%); a 30-40 minute effort sits right on it.
+   2. sustained tempo stretches: work laps of 6+ minutes within 5% of your threshold pace, outdoors, not the first hard
+      lap of the run (heart rate is still climbing). About 0.4 bpm per s/mi corrects for being off threshold pace.
+   Returns the estimate, the efforts behind it and a verdict; it never changes anything by itself. */
+function lthrCheck(garmin, extra, st, vNow, garminLthr) {
+  var out = { garmin: garminLthr || null, est: null, items: [], verdict: 'none' };
+  if (!garmin || !garmin.activities || !extra || !extra.laps || !(vNow > 0)) return out;
+  var t0 = today(), tp = zones(vNow).T, tPace = (tp[0] + tp[1]) / 2, acts = {};
+  garmin.activities.forEach(function (a) { if (a.id != null) acts[String(a.id)] = a; });
+  var lapsOn = function (date) { var r = []; Object.keys(extra.laps).forEach(function (k) { var v = extra.laps[k], a = acts[k]; if (v && v.date === date && a && a.run && !/treadmill/i.test(a.type || '')) r.push(v.laps || []); }); return r; };
+  var pc = function (l) { var sp = +l.gap || +l.sp; return sp > 0 ? MI_M / sp : null; };
+  var ttDates = {};
+  /* 1. races and time trials */
+  Object.keys(st.logs || {}).forEach(function (d) {
+    ['run', 'xrun'].forEach(function (slot) {
+      var r = (st.logs[d] || {})[slot]; if (!r || !r.seg || !r.seg.race || !(r.seg.sec > 0) || diffD(d, t0) > 120 || d > t0) return;
+      var mins = r.seg.sec / 60; if (mins < 15 || mins > 75) return;
+      var segPace = r.seg.sec / r.seg.mi;
+      lapsOn(d).forEach(function (ls) {
+        var hard = ls.filter(function (l) { var p = pc(l); return p && l.hr > 90 && p <= segPace * 1.06 && !/REST|RECOVERY/.test(l.type || ''); });
+        var el = 0, sum = 0, w = 0;
+        hard.forEach(function (l) { var t = +l.t || 0, skip = Math.max(0, Math.min(t, 300 - el)); el += t; if (t - skip > 30) { sum += l.hr * (t - skip); w += t - skip; } });
+        if (w < 300) return;
+        var hr = sum / w, f = mins < 25 ? 1.03 : mins < 40 ? 1.01 : mins < 70 ? 0.99 : 0.96;
+        out.items.push({ date: d, src: 'race', est: Math.round(hr / f), hr: Math.round(hr), mins: Math.round(mins), w: 2 });
+        ttDates[d] = 1;
+      });
+    });
+  });
+  /* 2. sustained tempo stretches */
+  Object.keys(extra.laps).forEach(function (k) {
+    var v = extra.laps[k], a = acts[k]; if (!v || !a || !a.run || /treadmill/i.test(a.type || '') || ttDates[v.date] || diffD(v.date, t0) > 84 || v.date > t0) return;
+    var hardBefore = false, ests = [];
+    (v.laps || []).forEach(function (l) {
+      var p = pc(l); if (!p || !(l.hr > 90) || /WARMUP|COOLDOWN|RECOVERY|REST/.test(l.type || '') || (+l.temp || 0) > 27) { hardBefore = hardBefore && !/RECOVERY|REST/.test(l.type || ''); return; }
+      var near = Math.abs(p - tPace) / tPace <= 0.05;
+      if (near && (+l.t >= 600 || (+l.t >= 360 && hardBefore))) ests.push({ e: l.hr + 0.4 * (p - tPace), t: +l.t, hr: l.hr, p: p });
+      hardBefore = p <= tPace * 1.08;
+    });
+    if (!ests.length) return;
+    var tw = ests.reduce(function (s, x) { return s + x.t; }, 0);
+    out.items.push({ date: v.date, src: 'tempo', est: Math.round(ests.reduce(function (s, x) { return s + x.e * x.t; }, 0) / tw), hr: Math.round(ests.reduce(function (s, x) { return s + x.hr * x.t; }, 0) / tw), pace: Math.round(ests.reduce(function (s, x) { return s + x.p * x.t; }, 0) / tw), mins: Math.round(tw / 60), w: 1, name: a.name });
+  });
+  out.items.sort(function (a, b) { return a.date < b.date ? 1 : -1; });
+  out.items = out.items.slice(0, 6);
+  var wsum = out.items.reduce(function (s, x) { return s + x.w; }, 0);
+  out.tPace = Math.round(tPace);
+  if (wsum < 2) { out.verdict = out.items.length ? 'thin' : 'none'; return out; }
+  out.est = Math.round(out.items.reduce(function (s, x) { return s + x.est * x.w; }, 0) / wsum);
+  if (!out.garmin) { out.verdict = 'nogarmin'; return out; }
+  var diff = out.est - out.garmin, agree = out.items.filter(function (x) { return Math.sign(x.est - out.garmin) === Math.sign(diff) && Math.abs(x.est - out.garmin) >= 2; }).reduce(function (s, x) { return s + x.w; }, 0);
+  out.diff = diff;
+  out.verdict = Math.abs(diff) <= 3 ? 'agrees' : agree >= Math.max(2, wsum * 0.6) ? 'differs' : 'mixed';
+  return out;
+}
 /* highest believable max heart rate from your runs in the last year: sensor spikes are thrown out (anything over 220, or a
    reading more than 6% above the next highest, like a 245 from a wrist sensor glitch) */
 function maxHrSeen(g) {
@@ -2545,7 +2606,7 @@ var api = {
   analyze: analyze, compliance: compliance, weekIntensity: weekIntensity, partKey: partKey, sessionAlternatives: sessionAlternatives, missedThisWeek: missedThisWeek, restDayOffer: restDayOffer, loadFocus: loadFocus, setWeekStart: setWeekStart, rotateProfile: rotateProfile, DOW_ABS: DOW_ABS, DOW_LONG_ABS: DOW_LONG_ABS, fitnessReadings: fitnessReadings, latestReading: latestReading, ltSpeedToPace: ltSpeedToPace, matchGarmin: matchGarmin, readiness: readiness, recommend: recommend, nutrition: nutrition, liftAdvice: liftAdvice,
   weekOf: weekOf, dayAt: dayAt, LADDER: LADDER, partOn: partOn, zonesFor: zonesFor, describe: describe, structure: structure, estMinutes: estMinutes, stepMiles: stepMiles,
   fitItems: fitItems, workoutFile: workoutFile, workoutFit: workoutFit, zipFiles: zipFiles, fitCrc: fitCrc, flattenSteps: flattenSteps,
-  loadMiles: loadMiles, vdotFromThreshold: vdotFromThreshold, vdotFromVo2: vdotFromVo2, hrZones: hrZones, hrAnchors: hrAnchors, hrZoneSet: hrZoneSet, checkinFor: checkinFor, maxHrSeen: maxHrSeen, weekStatuses: weekStatuses, liftRotation: liftRotation
+  loadMiles: loadMiles, vdotFromThreshold: vdotFromThreshold, vdotFromVo2: vdotFromVo2, hrZones: hrZones, hrAnchors: hrAnchors, lthrCheck: lthrCheck, hrZoneSet: hrZoneSet, checkinFor: checkinFor, maxHrSeen: maxHrSeen, weekStatuses: weekStatuses, liftRotation: liftRotation
 };
 /* Calendar shifts go through a review: st.calAck holds what you accepted per date ("day" / "eve" / "night",
    "none" for no shift, or "x:<type>" for a shift you chose not to plan around). With prefs.calAuto the

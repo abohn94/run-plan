@@ -1,7 +1,7 @@
 /* ================= Heart-rate zones: calculated from your threshold, kept current, and handed to Garmin ================= */
 TITLES.hrzones = 'Heart-rate zones'; TABOF.hrzones = 'more';
 var HRZ_USE = [['Recovery and easy', 'Recovery runs, warm-ups, most easy running'], ['Easy aerobic', 'The top of easy: long runs and easy days; still conversational'], ['Steady and marathon effort', 'Marathon pace and steady runs'], ['Threshold', 'Tempo and cruise intervals: comfortably hard'], ['VO2 max and speed', 'Intervals, hills and the end of races']];
-function hrzNow() { try { return E.hrZoneSet(E.hrAnchors(Store.garmin, GX())); } catch (e) { return null; } }
+function hrzNow() { try { return E.hrZoneSet(E.hrAnchors(Store.garmin, GX(), st().metrics)); } catch (e) { return null; } }
 function hrzRange(r) { return r[0] + '–' + r[1]; }
 /* Garmin's zones as of your newest run, and the max HR they imply */
 function garminZones() {
@@ -41,7 +41,7 @@ VIEWS.today = function () {
 };
 VIEWS.hrzones = function () {
   try { hrzSync(); } catch (e) {}
-  var cur = hrzNow(), an = null; try { an = E.hrAnchors(Store.garmin, GX()); } catch (e) { an = null; }
+  var cur = hrzNow(), an = null; try { an = E.hrAnchors(Store.garmin, GX(), st().metrics); } catch (e) { an = null; }
   if (!cur) return '<div class="pagehead"><h1>Heart-rate zones</h1></div><section class="card"><p class="small muted">Needs a lactate threshold heart rate (from Garmin\'s detection or its guided test) or a few hard runs with heart rate.</p></section>';
   var H = (st().prefs || {}).hrz || {}, G = garminZones(), done = H.ack === cur.sig;
   var h = '<div class="pagehead"><h1>Heart-rate zones</h1><p>Built from your lactate threshold heart rate, the anchor coaches and sports scientists trust most for running, and kept up to date automatically when it changes.</p></div>';

@@ -1353,3 +1353,6 @@ input.i[data-dl] { padding-right: 40px; background-image: url("data:image/svg+xm
 /* time trial prompt and result */
 .ttask h3, .ttres h3 { margin: 4px 0 6px; } .ttask .btns { margin-top: 10px; flex-wrap: wrap; }
 .ttz { margin-top: 10px; gap: 8px; } .ttz .metric b { font-size: .92rem; } .ttz .metric em { font-style: normal; font-size: .72rem; color: var(--muted); }
+/* threshold heart rate cross-check */
+.ltcnums { display: flex; gap: 18px; margin: 2px 0 4px; } .ltcnums span { display: grid; font-size: .72rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.ltcnums b { font-size: 1.4rem; color: var(--ink); letter-spacing: -.02em; text-transform: none; }
