@@ -2095,7 +2095,9 @@ function readiness(st, garmin, date) {
     if (c.feel != null) { if (c.feel <= 1) add('feel', 2, 'You feel rough today.'); else if (c.feel === 2) add('feel', 1, 'You feel a bit flat today.'); else add('feel', 0, null); }
     if (c.sore >= 2) add('sore', 1, 'Your legs are sore.');
     if (c.stress >= 3) add('stress', 1, 'Life stress is high today.');
-    if (!g && c.sleep != null && c.sleep <= 2) add('sleep', c.sleep <= 1 ? 2 : 1, 'You slept poorly.');
+    /* no Garmin sleep for last night: your sleep-quality answer stands in (older check-ins used a separate sleep question) */
+    if (!g && c.sleepQ != null && c.sleepQ <= 2) add('sleep', c.sleepQ <= 1 ? 2 : 1, 'You slept poorly.');
+    else if (!g && c.sleepQ == null && c.sleep != null && c.sleep <= 2) add('sleep', c.sleep <= 1 ? 2 : 1, 'You slept poorly.');
   }
   var acute = loadMiles(st, addD(date, -1), 7), chronic = loadMiles(st, addD(date, -1), 28) / 4;
   metrics.load = { acute: round1(acute), chronic: round1(chronic) };
