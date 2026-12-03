@@ -1813,7 +1813,7 @@ function analyze(plan, st, garmin) {
     var pick = function (f) { for (var i = anchors.length - 1; i >= 0; i--) if (f(anchors[i])) return anchors[i]; return null; };
     var aLt = pick(function (a) { return a.src === 'lt' && recent(a); }), aEf = pick(function (a) { return a.src === 'effort'; });
     /* a threshold reading and a proven recent effort: whichever shows more fitness wins (an effort inside a training run is a floor) */
-    var measured = aLt && aEf ? (aEf.v * aEf.w > aLt.v * aLt.w + 0.5 ? aEf : aLt) : (aLt || aEf);
+    var measured = aLt && aEf ? (aEf.v > aLt.v + 0.5 ? aEf : aLt) : (aLt || aEf);
     var last = pick(function (a) { return a.src === 'race' && recent(a); }) || measured || anchors[anchors.length - 1];
     res.anchor = last;
     var w = weekOf(plan, last.date);
@@ -1824,7 +1824,8 @@ function analyze(plan, st, garmin) {
     res.sources = { race: pick(function (a) { return a.src === 'race'; }), lt: pick(function (a) { return a.src === 'lt'; }), effort: aEf, vo2: pick(function (a) { return a.src === 'vo2'; }) };
   }
   /* A recent lactate threshold pace pins the threshold zone directly (within 10 weeks). */
-  if (res.lt && res.lt.pace && diffD(res.lt.date, today()) <= 70) res.ltPin = res.lt.pace;
+  /* ...unless a race or time trial has been run since: the newer result sets every zone, threshold included */
+  if (res.lt && res.lt.pace && diffD(res.lt.date, today()) <= 70 && !(res.anchor && res.anchor.src === 'race' && res.anchor.date >= res.lt.date)) res.ltPin = res.lt.pace;
   /* 2. effort feedback on quality runs */
   var RPE_T = { T: 5, I: 7, M: 4, G: 4, H: 4 };   /* Garmin's effort scale: 2 easy, 3 moderate, 5 hard, 7 very hard */
   var fb = { T: [], I: [] };
@@ -2222,7 +2223,7 @@ var ZONE_RPE = { REC: '1–2', E: '2–3', S: '3–4', M: '4', G: '4–5', H: '4
 function zoneRpe(z) { return ZONE_RPE[z] || ''; }
 function describeRpe(arr) { return arr.map(function (d) { d.rpe = zoneRpe(d.kind === 'wu' || d.kind === 'cd' ? 'E' : d.z); return d; }); }
 var _describe0 = describe;
-describe = function (p, zz) { return describeRpe(_describe0(p, zz)); };
+describe = function (p, zz) { return describeRpe(_describe0(p, zz)).map(function (d) { if (p.tt && d.kind === 'run' && d.z === 'F') d.rpe = '8–9'; return d; }); };   /* a 5K time trial is a hard, even all-out effort */
 /* bar chart blocks for the workout structure view: [{w (relative duration), h (0-1 intensity), z}] */
 var INT_H = { REC: 0.22, E: 0.3, S: 0.5, M: 0.6, G: 0.65, H: 0.65, ST: 0.68, T: 0.75, I: 0.9, R: 1, F: 0.7 };
 function structure(p, zz) {

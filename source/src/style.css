@@ -1350,3 +1350,6 @@ input.i[data-dl] { padding-right: 40px; background-image: url("data:image/svg+xm
 /* hero with distance, time, pace and effort: one row at phone width */
 .herow .nums.n4 { gap: 12px; flex-wrap: nowrap; } .herow .nums.n4 div { min-width: 0; } .herow .nums.n4 div b { font-size: 1.2rem; white-space: nowrap; }
 .herow .nums div.eff b small { font-size: .7rem; font-weight: 700; color: var(--muted); margin-left: 1px; }
+/* time trial prompt and result */
+.ttask h3, .ttres h3 { margin: 4px 0 6px; } .ttask .btns { margin-top: 10px; flex-wrap: wrap; }
+.ttz { margin-top: 10px; gap: 8px; } .ttz .metric b { font-size: .92rem; } .ttz .metric em { font-style: normal; font-size: .72rem; color: var(--muted); }

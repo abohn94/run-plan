@@ -1371,6 +1371,9 @@ input.i[data-dl] { padding-right: 40px; background-image: url("data:image/svg+xm
 /* hero with distance, time, pace and effort: one row at phone width */
 .herow .nums.n4 { gap: 12px; flex-wrap: nowrap; } .herow .nums.n4 div { min-width: 0; } .herow .nums.n4 div b { font-size: 1.2rem; white-space: nowrap; }
 .herow .nums div.eff b small { font-size: .7rem; font-weight: 700; color: var(--muted); margin-left: 1px; }
+/* time trial prompt and result */
+.ttask h3, .ttres h3 { margin: 4px 0 6px; } .ttask .btns { margin-top: 10px; flex-wrap: wrap; }
+.ttz { margin-top: 10px; gap: 8px; } .ttz .metric b { font-size: .92rem; } .ttz .metric em { font-style: normal; font-size: .72rem; color: var(--muted); }
 
 </style>
 </head>
@@ -3410,7 +3413,7 @@ function analyze(plan, st, garmin) {
     var pick = function (f) { for (var i = anchors.length - 1; i >= 0; i--) if (f(anchors[i])) return anchors[i]; return null; };
     var aLt = pick(function (a) { return a.src === 'lt' && recent(a); }), aEf = pick(function (a) { return a.src === 'effort'; });
     /* a threshold reading and a proven recent effort: whichever shows more fitness wins (an effort inside a training run is a floor) */
-    var measured = aLt && aEf ? (aEf.v * aEf.w > aLt.v * aLt.w + 0.5 ? aEf : aLt) : (aLt || aEf);
+    var measured = aLt && aEf ? (aEf.v > aLt.v + 0.5 ? aEf : aLt) : (aLt || aEf);
     var last = pick(function (a) { return a.src === 'race' && recent(a); }) || measured || anchors[anchors.length - 1];
     res.anchor = last;
     var w = weekOf(plan, last.date);
@@ -3421,7 +3424,8 @@ function analyze(plan, st, garmin) {
     res.sources = { race: pick(function (a) { return a.src === 'race'; }), lt: pick(function (a) { return a.src === 'lt'; }), effort: aEf, vo2: pick(function (a) { return a.src === 'vo2'; }) };
   }
   /* A recent lactate threshold pace pins the threshold zone directly (within 10 weeks). */
-  if (res.lt && res.lt.pace && diffD(res.lt.date, today()) <= 70) res.ltPin = res.lt.pace;
+  /* ...unless a race or time trial has been run since: the newer result sets every zone, threshold included */
+  if (res.lt && res.lt.pace && diffD(res.lt.date, today()) <= 70 && !(res.anchor && res.anchor.src === 'race' && res.anchor.date >= res.lt.date)) res.ltPin = res.lt.pace;
   /* 2. effort feedback on quality runs */
   var RPE_T = { T: 5, I: 7, M: 4, G: 4, H: 4 };   /* Garmin's effort scale: 2 easy, 3 moderate, 5 hard, 7 very hard */
   var fb = { T: [], I: [] };
@@ -4374,7 +4378,7 @@ var ZONE_RPE = { REC: '1–2', E: '2–3', S: '3–4', M: '4', G: '4–5', H: '4
 function zoneRpe(z) { return ZONE_RPE[z] || ''; }
 function describeRpe(arr) { return arr.map(function (d) { d.rpe = zoneRpe(d.kind === 'wu' || d.kind === 'cd' ? 'E' : d.z); return d; }); }
 var _describe0 = describe;
-describe = function (p, zz) { return describeRpe(_describe0(p, zz)); };
+describe = function (p, zz) { return describeRpe(_describe0(p, zz)).map(function (d) { if (p.tt && d.kind === 'run' && d.z === 'F') d.rpe = '8–9'; return d; }); };   /* a 5K time trial is a hard, even all-out effort */
 /* bar chart blocks for the workout structure view: [{w (relative duration), h (0-1 intensity), z}] */
 var INT_H = { REC: 0.22, E: 0.3, S: 0.5, M: 0.6, G: 0.65, H: 0.65, ST: 0.68, T: 0.75, I: 0.9, R: 1, F: 0.7 };
 function structure(p, zz) {
@@ -5299,7 +5303,7 @@ function mainZoneOf(p) {
   return z || (p.type === 'recovery' ? 'REC' : 'E');
 }
 /* suggested effort on Garmin's 1-10 scale for the main part of a run */
-function mainEffort(p) { return E.isRun(p) && p.type !== 'race' ? E.zoneRpe(mainZoneOf(p)) : ''; }
+function mainEffort(p) { return !E.isRun(p) || p.type === 'race' ? '' : p.tt ? '8–9' : E.zoneRpe(mainZoneOf(p)); }
 function mainPace(p, zz) {
   var z = null;
   /* an easy run with strides is still an easy run: show the easy pace, not the strides */
@@ -6280,6 +6284,8 @@ function saveSheet() {
     var sm = +$('#r-segmi').value, st2 = E.parseClock($('#r-segt').value), race = $('#r-race').checked;
     if (race && !(sm > 0 && st2 > 0)) { sm = miV; st2 = sec; }
     if (sm > 0 && st2 > 0) rec.seg = { mi: sm, sec: Math.round(st2), race: race };
+    /* remember the fitness a race or time trial replaces, so the result card can show the change */
+    if (rec.seg && race) { var pv = old && old.seg && old.seg.race ? old.seg.prev : (App.an && App.an.vNow); if (pv) rec.seg.prev = Math.round(pv * 100) / 100; }
     Store.edit('logs', date, function (s) { s.logs[date] = s.logs[date] || {}; s.logs[date][slot] = rec; });
     closeSheet(); toast(race ? 'Result saved — your paces updated' : 'Run saved');
     return;
@@ -16348,6 +16354,79 @@ VIEWS.zones = function () {
   var i = h.indexOf('</div>', h.indexOf('class="pagehead"'));
   return i > 0 ? h.slice(0, i + 6) + note + h.slice(i + 6) : note + h;
 };
+
+/* ================= 5K time trial: log the result from Garmin =================
+   When a time-trial day has synced from Garmin, Today asks you to confirm the result, pre-filled with Garmin's fastest
+   5K inside that run (the trial itself, without the warm-up and cool-down). Confirming logs it as a time trial, which
+   resets every training pace from that day on, faster or slower. Afterwards a card shows what changed. */
+function ttDays() {
+  var out = [], p = App.plan; if (!p) return out;
+  p.weeks.forEach(function (w) { if (w.end < E.addD(App.today, -6) || w.start > App.today) return; w.days.forEach(function (d) { if (d.date > App.today || E.diffD(d.date, App.today) > 5) return; d.parts.forEach(function (x) { if (x.tt) out.push({ date: d.date, p: x }); }); }); });
+  return out;
+}
+function ttGarmin(date) {
+  var best = null;
+  ((Store.garmin && Store.garmin.activities) || []).forEach(function (a) { if (!a.run || a.date !== date || !a.best) return; var s = +a.best['5k']; if (s > 0 && (!best || s < best.sec)) best = { sec: Math.round(s), id: a.id, name: a.name }; });
+  return best;
+}
+/* the fitness the app had before this run: Garmin's fastest 5K inside the trial already counts as a recent effort, so
+   leave that day's activities out to show an honest prediction */
+function ttPrevV(date) {
+  var g = Store.garmin, key = date + '|' + (g && g.updated);
+  if (ttPrevV.k === key) return ttPrevV.v;
+  var v = App.an && App.an.vNow;
+  try { if (g && g.activities) { var g2 = Object.assign({}, g, { activities: g.activities.filter(function (a) { return a.date !== date; }) }); var an = E.analyze(App.plan, st(), g2); if (an && an.vNow) v = an.vNow; } } catch (e) { /* keep current */ }
+  ttPrevV.k = key; ttPrevV.v = v; return v;
+}
+function ttCard() {
+  var seen = st().seen || {}, h = '';
+  ttDays().forEach(function (t) {
+    var l = logOf(t.date).run, k = 'tt:' + t.date;
+    if (l && l.seg && l.seg.race) {
+      if (seen[k + ':done'] || !l.seg.prev || E.diffD(t.date, App.today) > 3) return;
+      h += ttResultCard(t, l); return;
+    }
+    if (seen[k] || (l && l.skip)) return;
+    var g = ttGarmin(t.date), day = E.fmtDate(t.date, { weekday: 'long' });
+    if (!g && !l) return;   /* nothing synced yet */
+    h += '<section class="card offer ttask"><div class="eyebrow">5K time trial · ' + day + '</div><h3>Log your time trial?</h3>' +
+      (g ? '<p class="small">Garmin\'s fastest 5K in this run: <b class="mono">' + E.clock(g.sec) + '</b> (' + pace(g.sec / 3.10686) + '/mi). Your fitness going in predicted <b class="mono">' + E.clock(E.predict(ttPrevV(t.date), 3.10686)) + '</b>.</p>' : '<p class="small">Your run synced, but Garmin didn\'t find a 5K split in it. Enter your time to update your paces.</p>') +
+      '<p class="tiny muted">Logging it resets every training pace from ' + day + ' on, whether it\'s faster or slower than predicted.</p><div class="btns">' +
+      (g ? '<button class="btn sm primary" data-act="tt-use" data-arg="' + jattr({ date: t.date, sec: g.sec }) + '">Use ' + E.clock(g.sec) + '</button>' : '') +
+      '<button class="btn sm' + (g ? '' : ' primary') + '" data-act="sheet" data-arg="' + jattr({ sheet: 'run', date: t.date, slot: 'run' }) + '">' + (g ? 'Enter a different time' : 'Enter my time') + '</button>' +
+      '<button class="btn sm ghost" data-act="tt-no" data-arg="' + jattr({ date: t.date }) + '">Wasn\'t a full effort</button></div></section>';
+  });
+  return h;
+}
+function ttResultCard(t, l) {
+  var v0 = l.seg.prev, v1 = E.vdotOf(l.seg.mi, l.seg.sec), w = App.week, zz = w && w.zonesAdj, d = v1 - v0;
+  var dir = Math.abs(d) < 0.3 ? 'right on your predicted fitness' : d > 0 ? 'faster than predicted' : 'slower than predicted';
+  return '<section class="card ttres"><div class="spread"><div class="eyebrow">Time trial · ' + E.clock(l.seg.sec) + '</div><button class="ins-x" data-act="tt-hide" data-arg="' + jattr({ date: t.date }) + '" aria-label="Hide">×</button></div>' +
+    '<h3>Paces updated</h3><p class="small">' + E.clock(l.seg.sec) + ' is ' + dir + '. Fitness <b>VDOT ' + v0.toFixed(1) + ' → ' + v1.toFixed(1) + '</b>, and every pace from here on uses it.</p>' +
+    (zz ? '<div class="grid3 ttz">' + [['Easy', 'E'], ['Threshold', 'T'], ['Intervals', 'I']].map(function (r) { return '<div class="metric"><span>' + r[0] + '</span><b class="mono">' + pace(zz[r[1]][0]) + '–' + pace(zz[r[1]][1]) + '</b><em>effort ' + E.zoneRpe(r[1]) + '</em></div>'; }).join('') + '</div>' : '') +
+    '<p class="tiny muted" style="margin-top:8px">Effort still comes first: if a pace feels wrong on the day, run the effort and heart rate. <a href="#/zones">All zones</a></p></section>';
+}
+ACTIONS['tt-use'] = function (a) {
+  var prev = ttPrevV(a.date);
+  Store.edit('logs', a.date, function (S) {
+    S.logs[a.date] = S.logs[a.date] || {};
+    var r = S.logs[a.date].run || (S.logs[a.date].run = { ptype: 'speed', src: 'manual' });
+    r.seg = { mi: 3.10686, sec: a.sec, race: true, prev: prev ? Math.round(prev * 100) / 100 : null, from: 'garmin' };
+  });
+  recompute(); render();
+  toast('Time trial logged: paces updated');
+};
+ACTIONS['tt-no'] = function (a) { Store.edit('seen', 'tt:' + a.date, function (S) { S.seen = S.seen || {}; S.seen['tt:' + a.date] = 1; }); toast('Okay, paces stay as they are'); };
+ACTIONS['tt-hide'] = function (a) { Store.edit('seen', 'tt:' + a.date + ':done', function (S) { S.seen = S.seen || {}; S.seen['tt:' + a.date + ':done'] = 1; }); };
+var _todayTT = VIEWS.today;
+VIEWS.today = function () {
+  var h = _todayTT(), c = ''; if (!App.plan) return h;
+  try { c = ttCard(); } catch (e) { console.warn(e); c = ''; }
+  if (!c) return h;
+  var g = h.indexOf('class="greet"'), i = g >= 0 ? h.indexOf('</h1></div>', g) : -1;
+  return i > 0 ? h.slice(0, i + 11) + c + h.slice(i + 11) : c + h;
+};
+App.p43 = { ttCard: ttCard, ttGarmin: ttGarmin };
 
 
 /* ---------------- Garmin polling ---------------- */

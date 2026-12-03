@@ -172,7 +172,7 @@ function mainZoneOf(p) {
   return z || (p.type === 'recovery' ? 'REC' : 'E');
 }
 /* suggested effort on Garmin's 1-10 scale for the main part of a run */
-function mainEffort(p) { return E.isRun(p) && p.type !== 'race' ? E.zoneRpe(mainZoneOf(p)) : ''; }
+function mainEffort(p) { return !E.isRun(p) || p.type === 'race' ? '' : p.tt ? '8–9' : E.zoneRpe(mainZoneOf(p)); }
 function mainPace(p, zz) {
   var z = null;
   /* an easy run with strides is still an easy run: show the easy pace, not the strides */
@@ -1153,6 +1153,8 @@ function saveSheet() {
     var sm = +$('#r-segmi').value, st2 = E.parseClock($('#r-segt').value), race = $('#r-race').checked;
     if (race && !(sm > 0 && st2 > 0)) { sm = miV; st2 = sec; }
     if (sm > 0 && st2 > 0) rec.seg = { mi: sm, sec: Math.round(st2), race: race };
+    /* remember the fitness a race or time trial replaces, so the result card can show the change */
+    if (rec.seg && race) { var pv = old && old.seg && old.seg.race ? old.seg.prev : (App.an && App.an.vNow); if (pv) rec.seg.prev = Math.round(pv * 100) / 100; }
     Store.edit('logs', date, function (s) { s.logs[date] = s.logs[date] || {}; s.logs[date][slot] = rec; });
     closeSheet(); toast(race ? 'Result saved — your paces updated' : 'Run saved');
     return;
