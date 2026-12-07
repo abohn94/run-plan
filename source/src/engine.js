@@ -2364,6 +2364,8 @@ function shinLoad(st, garmin, plan, date) {
   var wk = weeklyMiles(st, garmin, addD(date, -1), 10), last4 = wk.slice(-4), a4 = mean(last4.map(function (w) { return w.mi; })) || 0;
   var pains = ((st && st.checkins) || []).filter(function (c) { return c.pain && c.date >= addD(date, -21); });
   var shinPain = pains.filter(function (c) { return !c.where || /shin|tib|calf|lower leg|ankle/i.test(String(c.where)); });
+  /* pain that has settled: a week or more of pain-free check-ins since the last report means it no longer holds miles flat */
+  if (shinPain.length) { var lastP = shinPain.map(function (c) { return c.date; }).sort().pop(), clear = ((st && st.checkins) || []).filter(function (c) { return c.date > lastP && c.date <= date && !c.pain; }).length; if (clear >= 7 && diffD(lastP, date) >= 10) shinPain = []; }
   /* the biggest week in the last 10 that was not followed by pain within 7 days */
   var safe = 0; wk.forEach(function (w) { var hurt = ((st && st.checkins) || []).some(function (c) { return c.pain && c.date >= w.start && c.date <= addD(w.end, 7); }); if (!hurt) safe = Math.max(safe, w.mi); });
   var reasons = [], f = prof.injuryProne ? 1.10 : 1.15;
@@ -2375,7 +2377,8 @@ function shinLoad(st, garmin, plan, date) {
   if (tread > 0.6) reasons.push('most recent miles were on a treadmill, so road miles count a little more');
   var cad = ((garmin && garmin.activities) || []).filter(function (a) { return a.run && a.cadence && a.date >= addD(date, -21); }).map(function (a) { return a.cadence; });
   var cadAvg = cad.length ? mean(cad) : null;
-  if (cadAvg && cadAvg < 160) { ceiling *= 0.95; reasons.push('cadence averages ' + Math.round(cadAvg) + ' spm; a slightly quicker step (165+) lowers shin load'); }
+  /* a slow cadence slows the build (5% less room) but never pushes the ceiling below what you have been running */
+  if (cadAvg && cadAvg < 160) { ceiling = shinPain.length ? ceiling : Math.max(ceiling * 0.95, a4 * 1.05); reasons.push('cadence averages ' + Math.round(cadAvg) + ' spm; a slightly quicker step (165+) lowers shin load'); }
   var shoes = ((st && st.shoes) || []).filter(function (s) { return !s.retired; });
   var worn = shoes.filter(function (s) { return (+s.mi || 0) + (+s.start || 0) > 400; });
   if (worn.length) reasons.push(worn.map(function (s) { return s.name; }).join(', ') + ' past 400 mi');
