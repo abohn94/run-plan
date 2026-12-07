@@ -266,9 +266,72 @@ function spStartLb(n, c) {
 }
 function ladderNext(n) { var out = null; Object.keys(SP_POOL).forEach(function (k) { var L = SP_POOL[k].filter(function (e) { return e.lad; }); L.forEach(function (e, i) { if (e.n === n && L[i + 1] && !out) out = L[i + 1].n; }); }); return out; }
 var PN_LOWER = /squat|deadlift|lunge|leg press|hip thrust|rdl|romanian|step.?up|calf|glute bridge|good morning|hamstring|trap bar/i, PN_DB = /dumbbell|\bdb\b|kettlebell/i;
+/* ---- loads from what you actually lifted ----
+   Estimated max from a set (Epley): weight × (1 + reps to failure / 30), where reps to failure = reps done + reps left
+   in reserve. Reps-to-failure equations are accurate up to about 10 reps (Garcia-Ramos 2021; Roberts 2025), so sets
+   past 12 are left out. The same equation run backwards gives the load for a prescription: "3×8 @ RPE 7" means 8 reps
+   with 10 − 7 = 3 left, so 11 reps to failure, about 70% of max, in line with standard %1RM tables (RIR-based
+   prescription: Helms 2020, Lovegrove 2022, Graham 2021). Rounded down to the plate step. */
+function rirOf(rx) { var m = /RPE\s*(\d+(?:\.\d)?)/i.exec(String(rx || '')); return m ? Math.max(0, Math.min(5, 10 - +m[1])) : 2; }
+function e1rmSet(w, r, rir) { w = +w; r = +r; if (!(w > 0) || !(r > 0)) return 0; var rtf = r + (rir == null ? 1 : rir); return rtf > 12 ? 0 : rtf <= 1 ? w : w * (1 + rtf / 30); }
+/* best estimated max from a session; a single or double is taken as all-out so it doesn't inflate the estimate */
+function bestE1(sets, rir) {
+  return (sets || []).filter(function (x) { return +x.w > 0 && +x.r > 0; }).reduce(function (m, x) { return Math.max(m, e1rmSet(x.w, x.r, +x.r <= 2 ? 0 : rir)); }, 0);
+}
+function loadFor(e1, reps, rir, step) { step = step || 5; if (!(e1 > 0)) return null; var rtf = Math.min(12, Math.max(1, reps + rir)),   /* past 12 reps to failure the equation stops being reliable */
+    w = rtf <= 1 ? e1 : e1 / (1 + rtf / 30); return Math.max(step, Math.floor(w / step) * step); }
+/* next weight for a fixed prescription ("3×8 @ RPE 7"), shared by the app's Next-step box and the watch workouts.
+   h = [{date, sets:[{w, r}]}] oldest first; lastRpe = how hard the last session felt (1-10).
+   Progress load 2-10% once every working set reaches the target reps (ACSM 2009 progression models), or keep the load
+   and add reps (Plotkin 2022: both work). When last time didn't follow the prescription (a pyramid, a heavy single,
+   different reps), the weight comes from the estimated max and the prescribed effort, never from the heaviest weight
+   touched. */
+function liftNext(n, rx, h, lp, lastRpe, onDate) {
+  var m = /(\d+)\s*[×x]\s*(\d+)/.exec(String(rx || '')), need = m ? +m[1] : 3, reps = m ? +m[2] : 8;
+  var out = { kind: 'start', w: null, need: need, reps: reps };
+  if (!h || !h.length) return out;
+  var last = h[h.length - 1], topW = last.sets.reduce(function (a, x) { return Math.max(a, +x.w || 0); }, 0);
+  out.last = last; out.topW = topW; if (!topW) { out.kind = 'bw'; return out; }
+  var inc = PN_DB.test(n) ? 5 : PN_LOWER.test(n) ? 10 : 5; if (topW < 40) inc = Math.min(inc, 5);
+  /* the heaviest sets are assumed close to failure (1 rep left; none if the session felt 8+/10): a whole-session
+     rating says little about the top set, and guessing low keeps the estimate on the safe side */
+  var step = topW < 40 && !PN_DB.test(n) ? 2.5 : 5, rir = rirOf(rx), setRir = lastRpe >= 8 ? 0 : 1;   /* dumbbells come in 5 lb steps */
+  /* more than three weeks since you last did it: no added weight yet, and a weight worked out from your max is 5% lighter */
+  var stale = diffD(last.date, onDate || today()) > 21;
+  var e1 = bestE1(last.sets, setRir) * (stale ? 0.95 : 1), target = e1 ? loadFor(e1, reps, rir, step) : null;
+  var wOf = function (sets) { var c = {}; sets.forEach(function (x) { var w = +x.w || 0; if (w) c[w] = (c[w] || 0) + 1; }); return +Object.keys(c).sort(function (a, b) { return c[b] - c[a] || b - a; })[0] || 0; };
+  var W = wOf(last.sets) || topW, work = last.sets.filter(function (x) { return +x.w === W; });
+  var matched = work.length >= need, hit = matched && work.every(function (x) { return +x.r >= reps; });
+  var allHit = work.every(function (x) { return +x.r >= reps; }), crushed = hit && work.every(function (x) { return +x.r >= reps + 2; }), minR = Math.min.apply(null, work.map(function (x) { return +x.r || 0; }));
+  var best = last.sets.slice().sort(function (a, b) { return e1rmSet(b.w, b.r, setRir) - e1rmSet(a.w, a.r, setRir); })[0];
+  var stuck = 0;
+  for (var i = h.length - 1; i >= 0; i--) { var Wi = wOf(h[i].sets), ws = h[i].sets.filter(function (x) { return +x.w === Wi; }), ok = ws.length >= need && ws.every(function (x) { return +x.r >= reps; }); if (Wi === W && !ok) stuck++; else break; }
+  Object.assign(out, { stale: stale, nextInc: Math.max(step, Math.min(inc, Math.floor(W * 0.10 / step) * step)), setRir: setRir, inc: inc, step: step, rir: rir, e1: e1, target: target, W: W, work: work, best: best, stuck: stuck, crushed: crushed, matched: matched });
+  /* peak and light phases: keep the weight you have proven (volume comes down instead), never more */
+  if (lp >= 2) { out.kind = 'hold'; out.w = matched || allHit ? W : Math.min(target || W, W); }
+  /* the target reps at this weight, just fewer sets than planned: do all the sets before adding weight */
+  else if (!matched && allHit && W === topW && work.length >= Math.max(1, need - 2)) { out.kind = 'sets'; out.w = W; }
+  /* never far below a weight you already lifted for the target reps (5% under it at most) */
+  else if (!matched && target) { var done = last.sets.filter(function (x) { return +x.r >= reps; }).reduce(function (a, x) { return Math.max(a, +x.w || 0); }, 0); out.kind = 'calc'; out.w = Math.max(target, done ? Math.floor(done * 0.95 / step) * step : 0); }
+  else if (hit && lastRpe && lastRpe >= 9) { out.kind = 'repeat'; out.w = W; }
+  else if (hit && stale) { out.kind = 'reps'; out.stale = true; out.w = W; }
+  /* light dumbbells: the next dumbbell is more than a 10% jump, so add reps first and move up once every set is 5+ over the target */
+  else if (hit && W + step > W * 1.10 && !work.every(function (x) { return +x.r >= reps + 5; })) { out.kind = 'reps'; out.light = true; out.w = W; }
+  else if (hit) {
+    /* +2-10% (ACSM): one step, two if every set beat the target by 2+; the sets you just completed are taken at the
+       prescribed effort, so the estimate allows the step it should, and never more than 10% */
+    var e1w = bestE1(work, lastRpe >= 8 ? Math.max(0, rir - 1) : rir), up = W + (crushed ? inc * 2 : inc);
+    var cap = Math.min(e1w ? loadFor(e1w, reps, Math.max(0, rir - 1), step) : up, Math.floor(W * 1.10 / step) * step);
+    out.kind = 'up'; out.w = Math.max(W + step, Math.min(up, cap));
+  }
+  else if (stuck >= 2) { out.kind = 'reset'; out.w = Math.max(step, Math.round(W * 0.9 / step) * step); }
+  else if (target && minR < reps - 2 && target < W) { out.kind = 'calc'; out.short = true; out.w = target; }
+  else { out.kind = 'reps'; out.w = W; }
+  return out;
+}
 /* double progression for a rep range ("3×8–12"): h = [{date, sets:[{w, r}]}] oldest first */
 function progNext(n, rx, h, lp, c) {
-  var m = /(\d+)\s*×\s*(\d+)\s*[–-]\s*(\d+)/.exec(String(rx || '')); c = c || {}; if (!m) return null;
+  var m = /(\d+)\s*[×x]\s*(\d+)\s*[–-]\s*(\d+)/.exec(String(rx || '')); c = c || {}; if (!m) return null;
   if (/light/i.test(rx)) lp = 3;   /* lighter-legs day before a key run */
   var sets = +m[1], lo = +m[2], hi = +m[3], inc = PN_DB.test(n) ? 5 : PN_LOWER.test(n) ? 10 : 5, per = PN_DB.test(n) ? ' per hand' : '';
   var out = { text: '', w: null, r: lo, kind: 'start' };
@@ -291,7 +354,12 @@ function progNext(n, rx, h, lp, c) {
   var stuck = 0; for (var i = h.length - 1; i > 0; i--) { if (mx(h[i]) === mx(h[i - 1]) && tot(h[i]) <= tot(h[i - 1])) stuck++; else break; }
   if (topW < 40) inc = Math.min(inc, 5);
   if (done) { out.kind = 'up'; out.w = topW + inc; out.r = lo; out.text = 'You reached ' + sets + '×' + hi + ' at ' + topW + ' lb. Go up to ' + out.w + ' lb' + per + ' for ' + lo + '+ reps, then build back to ' + hi + '.'; }
-  else if (stuck >= 2) { out.kind = 'reset'; out.w = Math.round(topW * 0.9 / 5) * 5 || topW; out.r = hi; out.text = 'No rep gains at ' + topW + ' lb for ' + (stuck + 1) + ' sessions. Drop to ' + out.w + ' lb, hit ' + hi + ' clean reps, and build back. Sleep and food matter here too.'; }
+  else if (stuck >= 2) { var rs = topW < 40 && !PN_DB.test(n) ? 2.5 : 5; out.kind = 'reset'; out.w = Math.min(topW - rs, Math.round(topW * 0.9 / rs) * rs) || topW; out.r = hi; out.text = 'No rep gains at ' + topW + ' lb for ' + (stuck + 1) + ' sessions. Drop to ' + out.w + ' lb, hit ' + hi + ' clean reps, and build back. Sleep and food matter here too.'; }
+  else if (Math.max.apply(null, top.map(function (s) { return +s.r || 0; })) < lo - 1 && bestE1(last.sets, 1) > 0) {
+    /* the heaviest sets fell well short of the range (a heavy single or triple, or a pyramid): pick the weight for the range from your best set */
+    var e1p = bestE1(last.sets, 1), wl = loadFor(e1p, lo, 2, topW < 40 ? 2.5 : 5);
+    out.kind = 'calc'; out.w = Math.min(wl, topW); out.r = lo; out.text = 'Your best set last time puts your max around ' + Math.round(e1p / 5) * 5 + ' lb. For ' + sets + '×' + lo + '–' + hi + ', start at ' + out.w + ' lb' + per + ' and stop with about 2 reps left. Add reps each session; at ' + sets + '×' + hi + ', add weight.';
+  }
   else { out.kind = 'reps'; out.w = topW; out.r = Math.min(hi, Math.min.apply(null, top.map(function (s) { return +s.r || 0; })) + 1); out.text = 'Stay at ' + topW + ' lb and add a rep per set (last: ' + top.map(function (s) { return s.r; }).join(', ') + '). When every set hits ' + hi + ', add ' + inc + ' lb.'; }
   return out;
 }

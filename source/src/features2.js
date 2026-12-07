@@ -122,19 +122,18 @@ function overload(n, rx, date, lp) {
     out.kind = 'bw'; out.text = allR ? 'Bodyweight: you hit ' + last.sets.map(function (s) { return s.r; }).join(', ') + ' reps. Add 1–2 reps per set, or hold a light dumbbell.' : 'Bodyweight: match or beat last time (' + last.sets.map(function (s) { return s.r; }).join(', ') + ' reps).';
     return out;
   }
-  if (topW < 40) inc = Math.min(inc, 5);
-  var top = last.sets.filter(function (s) { return +s.w === topW; });
-  var need = tg.sets;
-  var hit = top.length >= need && top.every(function (s) { return +s.r >= tg.reps; });
-  var crushed = hit && top.every(function (s) { return +s.r >= tg.reps + 2; });
-  /* consecutive sessions stuck at this weight without hitting the target */
-  var stuck = 0;
-  for (var i = h.length - 1; i >= 0; i--) { var tw = h[i].sets.reduce(function (m, s) { return Math.max(m, +s.w || 0); }, 0); var ts = h[i].sets.filter(function (s) { return +s.w === tw; }); var ok = ts.length >= need && ts.every(function (s) { return +s.r >= tg.reps; }); if (tw === topW && !ok) stuck++; else break; }
-  if (lp >= 2) { out.kind = 'hold'; out.w = topW; out.text = (lp === 2 ? 'Peak phase' : 'Light phase') + ': hold ' + topW + ' lb × ' + tg.reps + ' and leave 2–3 reps in reserve. Strength is maintained, not chased, while running is the priority.'; }
-  else if (hit && lastRpe && lastRpe >= 9) { out.kind = 'repeat'; out.w = topW; out.text = 'You hit ' + need + '×' + tg.reps + ' at ' + topW + ' lb, but it was a ' + lastRpe + '/10 session. Repeat ' + topW + ' lb and make it look easier before adding weight.'; }
-  else if (hit) { out.kind = 'up'; out.w = topW + (crushed ? inc * 2 : inc); out.text = 'You hit all ' + need + '×' + tg.reps + ' at ' + topW + ' lb last time' + (crushed ? ' with reps to spare' : '') + '. Go ' + out.w + ' lb × ' + tg.reps + (DBELL.test(n) ? ' (per hand)' : '') + '.'; }
-  else if (stuck >= 2) { out.kind = 'reset'; out.w = round5(topW * 0.9, inc === 10 ? 5 : 2.5); out.text = stuck + ' sessions short of ' + need + '×' + tg.reps + ' at ' + topW + ' lb. Drop to ' + out.w + ' lb, hit every rep, and build back up over 2–3 weeks. You will pass ' + topW + ' with better form.'; }
-  else { out.kind = 'reps'; out.w = topW; out.text = 'Stay at ' + topW + ' lb and beat last time (' + last.sets.map(function (s) { return s.r; }).join(', ') + ' reps). Once you hit ' + need + '×' + tg.reps + ', add ' + inc + ' lb.'; }
+  var c = E.liftNext(n, rx, h, lp, lastRpe, date), W = c.W, need = c.need, step = c.step, best = c.best, rir = c.rir;
+  out.kind = c.kind; out.w = c.w; inc = c.inc;
+  var calcText = function (w) { return 'Last time your best set was ' + best.w + ' × ' + best.r + ', which puts your max around ' + Math.round(c.e1 / 5) * 5 + ' lb. For ' + need + '×' + tg.reps + (rir ? ' with about ' + rir + ' rep' + (rir > 1 ? 's' : '') + ' left in the tank' : '') + ', use ' + w + ' lb' + (DBELL.test(n) ? ' per hand' : '') + ' for every set. If the first set moves easily, add ' + step + ' lb; if the last reps grind, drop ' + step + '.'; };
+  var reps = function () { return c.work.map(function (s) { return s.r; }).join(', '); };
+  if (c.kind === 'hold') out.text = (lp === 2 ? 'Peak phase' : 'Light phase') + ': keep ' + c.w + ' lb × ' + tg.reps + ', leaving 2–3 reps in reserve. Holding the weight keeps your strength while the plan trims the sets, so running stays the priority.';
+  else if (c.kind === 'calc') out.text = (c.short ? 'Last time at ' + W + ' lb you got ' + reps() + ' reps, well short of ' + tg.reps + '. ' : '') + calcText(c.w);
+  else if (c.kind === 'sets') out.text = 'You hit ' + tg.reps + '+ reps on ' + c.work.length + ' set' + (c.work.length > 1 ? 's' : '') + ' at ' + W + ' lb. Do all ' + need + ' sets at ' + W + ' lb this time; once all ' + need + ' hit ' + tg.reps + ', add ' + c.nextInc + ' lb.';
+  else if (c.kind === 'repeat') out.text = 'You hit ' + need + '×' + tg.reps + ' at ' + W + ' lb, but it was a ' + lastRpe + '/10 session. Repeat ' + W + ' lb and make it look easier before adding weight.';
+  else if (c.kind === 'up') out.text = 'You hit all ' + need + '×' + tg.reps + ' at ' + W + ' lb last time' + (c.crushed ? ' with reps to spare' : '') + '. Go ' + c.w + ' lb × ' + tg.reps + (DBELL.test(n) ? ' (per hand)' : '') + '.';
+  else if (c.kind === 'reset') out.text = c.stuck + ' sessions short of ' + need + '×' + tg.reps + ' at ' + W + ' lb. Drop to ' + c.w + ' lb, hit every rep, and build back up over 2–3 weeks. You will pass ' + W + ' with better form.';
+  else if (c.light) out.text = 'You hit ' + need + '×' + tg.reps + ' at ' + W + ' lb. The next dumbbell is a big jump, so stay at ' + W + ' lb and add reps: when every set reaches ' + (tg.reps + 5) + ', move up to ' + (W + step) + ' lb and drop back to ' + tg.reps + '.';
+  else out.text = c.stale ? 'It has been over three weeks since you did this. Stay at ' + W + ' lb for ' + need + '×' + tg.reps + ' to get back in the groove before adding weight.' : 'Stay at ' + W + ' lb and beat last time (' + reps() + ' reps). Once you hit ' + need + '×' + tg.reps + ', add ' + c.nextInc + ' lb.';
   /* plateau: 4+ sessions over 3+ weeks with no new best e1RM in the last three */
   if (h.length >= 4 && E.diffD(h[0].date, last.date) >= 21) {
     var recent = h.slice(-3), before = h.slice(0, -3);
