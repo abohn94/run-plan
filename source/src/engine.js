@@ -1625,6 +1625,8 @@ function restDayOffer(plan, st, garmin, date, rd) {
 function partKey(date, p) { return date + '|' + (p.role || p.type) + (p.type === 'strength' ? '' : '|' + (isRunType(p.type) ? 'run' : p.type)); }
 function isRunType(t) { return t === 'easy' || t === 'recovery' || t === 'long' || t === 'speed' || t === 'race'; }
 /* How well recent weeks were followed. If you ran much less than planned, this week is capped so the jump back is not too big. */
+/* the miles a week was actually set at while it was the current week (recorded by the app), else its plan total */
+function weekTarget(st, w) { var tg = w && ((st && st.wkTarget) || {})[w.start]; return tg && +tg.mi > 0 ? +tg.mi : (w && w.tot ? w.tot.mi : 0); }
 function compliance(plan, st) {
   if ((st.prefs || {}).matchRecent === false) return null;   /* switched off in Plan settings */
   var t = today(), cur = weekOf(plan, t);
@@ -1644,6 +1646,8 @@ function compliance(plan, st) {
     var keyRan = 0; for (var dd = w.start; dd <= w.end; dd = addD(dd, 1)) { var lr = (logs[dd] || {}).run; if (lr && !lr.skip && +lr.mi > 0 && /^(speed|long|race)$/.test(lr.ptype || '')) keyRan++; }
     keyD = Math.min(keyP, Math.max(keyD, keyRan));
     var painWk = ((st.checkins || []).filter(function (c) { return c.date >= w.start && c.date <= w.end && c.pain && (+c.painLvl >= 3 || /walk/i.test(c.note || '')); })).length;
+    /* judge the week against the target it actually had (after the app trimmed or capped it), not the original plan */
+    var tg = (st.wkTarget || {})[w.start]; if (tg && +tg.mi > 0) planned = +tg.mi;
     weeks.push({ n: w.n, start: w.start, planned: round1(planned), act: round1(act), pct: planned ? act / planned : 1, long: round1(long), runs: runs, keyP: keyP, keyD: keyD, pain: painWk });
     if (weeks.length >= 2) break;
   }
@@ -2608,7 +2612,7 @@ var api = {
   analyze: analyze, compliance: compliance, weekIntensity: weekIntensity, partKey: partKey, sessionAlternatives: sessionAlternatives, missedThisWeek: missedThisWeek, restDayOffer: restDayOffer, loadFocus: loadFocus, setWeekStart: setWeekStart, rotateProfile: rotateProfile, DOW_ABS: DOW_ABS, DOW_LONG_ABS: DOW_LONG_ABS, fitnessReadings: fitnessReadings, latestReading: latestReading, ltSpeedToPace: ltSpeedToPace, matchGarmin: matchGarmin, readiness: readiness, recommend: recommend, nutrition: nutrition, liftAdvice: liftAdvice,
   weekOf: weekOf, dayAt: dayAt, LADDER: LADDER, partOn: partOn, zonesFor: zonesFor, describe: describe, structure: structure, estMinutes: estMinutes, stepMiles: stepMiles,
   fitItems: fitItems, workoutFile: workoutFile, workoutFit: workoutFit, zipFiles: zipFiles, fitCrc: fitCrc, flattenSteps: flattenSteps,
-  loadMiles: loadMiles, vdotFromThreshold: vdotFromThreshold, vdotFromVo2: vdotFromVo2, hrZones: hrZones, hrAnchors: hrAnchors, lthrCheck: lthrCheck, hrZoneSet: hrZoneSet, checkinFor: checkinFor, maxHrSeen: maxHrSeen, weekStatuses: weekStatuses, liftRotation: liftRotation
+  loadMiles: loadMiles, vdotFromThreshold: vdotFromThreshold, vdotFromVo2: vdotFromVo2, hrZones: hrZones, hrAnchors: hrAnchors, lthrCheck: lthrCheck, weekTarget: weekTarget, hrZoneSet: hrZoneSet, checkinFor: checkinFor, maxHrSeen: maxHrSeen, weekStatuses: weekStatuses, liftRotation: liftRotation
 };
 /* Calendar shifts go through a review: st.calAck holds what you accepted per date ("day" / "eve" / "night",
    "none" for no shift, or "x:<type>" for a shift you chose not to plan around). With prefs.calAuto the
