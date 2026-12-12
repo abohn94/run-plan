@@ -2012,7 +2012,7 @@ function matchGarmin(st, plan, garmin) {
     if (!l.run) slots.push('run');
     if (!l.xrun) slots.push('xrun');
     /* the same run must never count twice: skip a watch activity already linked to a log, or one that matches a run you logged by hand */
-    var linked = {}; ['run', 'xrun', 'lift', 'cross'].forEach(function (k) { if (l[k] && l[k].gid) linked[l[k].gid] = 1; });
+    var linked = {}; ['run', 'xrun', 'lift', 'cross'].forEach(function (k) { if (l[k] && l[k].gid) linked[l[k].gid] = 1; (l[k] && l[k].extra || []).forEach(function (x) { linked[x.gid] = 1; }); });
     var manual = ['run', 'xrun'].filter(function (k) { return l[k] && !l[k].gid && !l[k].skip && +l[k].mi > 0; }).map(function (k) { return +l[k].mi; });
     list = list.filter(function (a) {
       if (linked[a.id]) return false;
@@ -2022,9 +2022,18 @@ function matchGarmin(st, plan, garmin) {
     list.forEach(function (a) {
       if (a.run) {
         var slot = slots.shift();
-        if (!slot) return;
         var p = plan ? partOn(plan, date) : null;
         var mi = round1((a.distM || 0) / MI_M), sec = Math.round(a.movS || a.durS || 0);
+        if (!slot) {
+          /* a third (or later) run that day: add it to the day's shorter run (usually a warm-up or easy jog, so the main
+             workout's pace and splits stay clean) so every mile counts in your totals */
+          var cur = function (k) { var x = adds.filter(function (y) { return y.date === date && y.slot === k; })[0]; return { k: k, add: x, rec: x ? x.rec : l[k] }; };
+          var c = [cur('run'), cur('xrun')].filter(function (x) { return x.rec && !x.rec.skip; }).sort(function (x, y) { return (+x.rec.mi || 0) - (+y.rec.mi || 0); })[0];
+          if (!c) return;
+          var merged = Object.assign({}, c.rec, { mi: round1((+c.rec.mi || 0) + mi), sec: (+c.rec.sec || 0) + sec, extra: (c.rec.extra || []).concat([{ gid: a.id, mi: mi, sec: sec, name: a.name || '' }]) });
+          if (c.add) c.add.rec = merged; else adds.push({ date: date, slot: c.k, id: a.id, rec: merged });
+          return;
+        }
         adds.push({ date: date, slot: slot, id: a.id, rec: { src: 'garmin', gid: a.id, ptype: a.race ? 'race' : (p ? p.type : 'easy'), mi: mi, sec: sec, hr: a.avgHR || null, maxhr: a.maxHR || null, te: a.te || null, name: a.name || '', rpe: a.rpe || null, feel: a.feel || null, seg: a.race && mi >= 1 ? { mi: mi, sec: sec, race: true } : null } });
       } else if (a.strength) {
         if (!l.lift && !adds.some(function (x) { return x.date === date && x.slot === 'lift'; })) adds.push({ date: date, slot: 'lift', id: a.id, rec: { src: 'garmin', gid: a.id, key: null, min: Math.round((a.durS || 0) / 60), ex: {} } });
