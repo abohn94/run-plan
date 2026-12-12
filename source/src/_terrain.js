@@ -32,6 +32,49 @@ function terrain(s) {
   });
   return { segs: out, profile: pts.map(function (p) { return [Math.round(p.d), Math.round(p.es * 3.28084)]; }), climbFt: out.reduce(function (a, x) { return a + (x.ft > 0 ? x.ft : 0); }, 0) };
 }
+/* ---------- Grade-adjusted time for a fast effort (time trials and races) ----------
+   From the run's second-by-second trace (Garmin chart data: distance, time, elevation and Garmin's own grade-adjusted
+   speed, a point every ~10 s): find the fastest 5 km (or the given distance), then work out what each short stretch
+   would have taken on flat ground.
+   - Garmin's grade-adjusted speed is used when the watch recorded it (it is tuned on real runs).
+   - Otherwise the elevation trace is smoothed over ~125 m, grade taken over 50 m, and each 25 m stretch scaled by the
+     energy cost of running at that grade (Minetti 2002), with the downhill benefit halved because lab values overstate
+     it for real running, and grades capped at ±15%.
+   Returns the window, its clock time, the flat-equivalent time, climb and descent, and quarter-mile splits. */
+function minettiCost(g) { g = Math.max(-0.15, Math.min(0.15, g)); return 155.4 * Math.pow(g, 5) - 30.4 * Math.pow(g, 4) - 43.3 * Math.pow(g, 3) + 46.3 * g * g + 19.5 * g + 3.6; }
+function gradeFactor(g) { var r = minettiCost(g) / 3.6; return g < 0 ? 1 + (r - 1) * 0.5 : r; }   /* effort relative to flat */
+function effortGap(s, distM) {
+  if (!s || !s.d || !s.t || s.d.length < 20) return null;
+  distM = distM || 5000;
+  var P = []; for (var i = 0; i < s.d.length; i++) if (s.d[i] != null && s.t[i] != null && (!P.length || s.d[i] >= P[P.length - 1].d)) P.push({ d: +s.d[i], t: +s.t[i], el: s.el && s.el[i] != null ? +s.el[i] : null, sp: s.sp ? +s.sp[i] : null, gap: s.gap ? +s.gap[i] : null });
+  var n = P.length; if (n < 20 || P[n - 1].d - P[0].d < distM * 0.98) return null;
+  var tAt = function (x) { var lo = 0, hi = n - 1; while (hi - lo > 1) { var m = (lo + hi) >> 1; if (P[m].d < x) lo = m; else hi = m; } var a = P[lo], b = P[hi]; return b.d > a.d ? a.t + (b.t - a.t) * Math.min(1, Math.max(0, (x - a.d) / (b.d - a.d))) : a.t; };
+  var elAt = function (x) { var lo = 0, hi = n - 1; while (hi - lo > 1) { var m = (lo + hi) >> 1; if (P[m].d < x) lo = m; else hi = m; } var a = P[lo], b = P[hi]; if (a.el == null || b.el == null) return a.el != null ? a.el : b.el; return b.d > a.d ? a.el + (b.el - a.el) * Math.min(1, Math.max(0, (x - a.d) / (b.d - a.d))) : a.el; };
+  /* fastest window of distM metres, starting at any recorded point */
+  var best = null; for (var k = 0; k < n && P[k].d + distM <= P[n - 1].d; k++) { var dt = tAt(P[k].d + distM) - P[k].t; if (dt > 0 && (!best || dt < best.t)) best = { d0: P[k].d, d1: P[k].d + distM, t: dt }; }
+  if (!best) return null;
+  /* Garmin's grade-adjusted speed: flat-equivalent time of each recorded interval in the window */
+  var gT = 0, gC = 0, hasG = false;
+  for (var i2 = 1; i2 < n; i2++) { var a = P[i2 - 1], b = P[i2], x0 = Math.max(a.d, best.d0), x1 = Math.min(b.d, best.d1); if (x1 <= x0 || b.d <= a.d) continue; var frac = (x1 - x0) / (b.d - a.d), dtt = (b.t - a.t) * frac; gC += dtt; var sp = (a.sp + b.sp) / 2, gp = (a.gap + b.gap) / 2; if (sp > 0.5 && gp > 0.5) { gT += dtt * sp / gp; hasG = true; } else gT += dtt; }
+  /* the elevation model, 25 m at a time */
+  var STEP = 25, pts = []; for (var x = best.d0 - 75; x <= best.d1 + 75; x += STEP) pts.push({ d: x, el: elAt(Math.max(P[0].d, Math.min(P[n - 1].d, x))) });
+  var hasEl = pts.every(function (p) { return p.el != null; }), own = 0, up = 0, down = 0;
+  if (hasEl) {
+    pts.forEach(function (p, i) { var lo = Math.max(0, i - 2), hi = Math.min(pts.length - 1, i + 2), z = 0; for (var q = lo; q <= hi; q++) z += pts[q].el; p.es = z / (hi - lo + 1); });
+    pts.forEach(function (p, i) { var lo = Math.max(0, i - 1), hi = Math.min(pts.length - 1, i + 1); p.g = (pts[hi].es - pts[lo].es) / ((hi - lo) * STEP); });
+    for (var j = 0; j < pts.length - 1; j++) { var s0 = pts[j].d, s1 = pts[j + 1].d; if (s0 < best.d0 || s1 > best.d1) continue; var dts = tAt(s1) - tAt(s0), dz = pts[j + 1].es - pts[j].es; own += dts / gradeFactor((pts[j].g + pts[j + 1].g) / 2); if (dz > 0) up += dz; else down -= dz; }
+  }
+  var adj = hasG ? gT * (best.t / gC) : hasEl ? own : null; if (!adj) return null;
+  /* quarter-mile splits */
+  var splits = [], Q = MI_M / 4;
+  for (var y = best.d0; y < best.d1 - 30; y += Q) {
+    var y1 = Math.min(best.d1, y + Q), tt = tAt(y1) - tAt(y), len = y1 - y, ft = hasEl ? Math.round((elAt(y1) - elAt(y)) * 3.28084) : null, gt = 0;
+    if (hasG) { for (var i3 = 1; i3 < n; i3++) { var c = P[i3 - 1], e = P[i3], u0 = Math.max(c.d, y), u1 = Math.min(e.d, y1); if (u1 <= u0 || e.d <= c.d) continue; var fr = (u1 - u0) / (e.d - c.d), d3 = (e.t - c.t) * fr, s2 = (c.sp + e.sp) / 2, g2 = (c.gap + e.gap) / 2; gt += s2 > 0.5 && g2 > 0.5 ? d3 * s2 / g2 : d3; } }
+    else { var gg = hasEl ? (elAt(y1) - elAt(y)) / len : 0; gt = tt / gradeFactor(gg); }
+    splits.push({ mi: Math.round((y - best.d0 + len) / MI_M * 100) / 100, len: Math.round(len), pace: Math.round(tt / len * MI_M), gap: Math.round(gt / len * MI_M), ft: ft, grade: hasEl ? Math.round((elAt(y1) - elAt(y)) / len * 1000) / 10 : null });
+  }
+  return { d0: Math.round(best.d0), d1: Math.round(best.d1), t: Math.round(best.t), adj: Math.round(adj), own: hasEl ? Math.round(own) : null, garmin: hasG ? Math.round(gT * (best.t / gC)) : null, src: hasG ? 'garmin' : 'elevation', upFt: Math.round(up * 3.28084), downFt: Math.round(down * 3.28084), splits: splits };
+}
 /* ctx: {laps (with d, type), steps (planned), zz (pace zones, sec/mi [fast, slow]), hrz (hr zones), kind} */
 function terrainReview(T, ctx) {
   if (!T || !T.segs || !T.segs.length) return null;

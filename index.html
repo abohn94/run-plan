@@ -1377,6 +1377,7 @@ input.i[data-dl] { padding-right: 40px; background-image: url("data:image/svg+xm
 /* threshold heart rate cross-check */
 .ltcnums { display: flex; gap: 18px; margin: 2px 0 4px; } .ltcnums span { display: grid; font-size: .72rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
 .ltcnums b { font-size: 1.4rem; color: var(--ink); letter-spacing: -.02em; text-transform: none; }
+.ttsplits { margin-top: 8px; } .ttsplits summary { cursor: pointer; color: var(--blue); font-weight: 700; } .ttsplits table { margin-top: 6px; } .ttsplits td, .ttsplits th { padding: 4px 6px; }
 
 </style>
 </head>
@@ -4420,6 +4421,49 @@ function terrain(s) {
   });
   return { segs: out, profile: pts.map(function (p) { return [Math.round(p.d), Math.round(p.es * 3.28084)]; }), climbFt: out.reduce(function (a, x) { return a + (x.ft > 0 ? x.ft : 0); }, 0) };
 }
+/* ---------- Grade-adjusted time for a fast effort (time trials and races) ----------
+   From the run's second-by-second trace (Garmin chart data: distance, time, elevation and Garmin's own grade-adjusted
+   speed, a point every ~10 s): find the fastest 5 km (or the given distance), then work out what each short stretch
+   would have taken on flat ground.
+   - Garmin's grade-adjusted speed is used when the watch recorded it (it is tuned on real runs).
+   - Otherwise the elevation trace is smoothed over ~125 m, grade taken over 50 m, and each 25 m stretch scaled by the
+     energy cost of running at that grade (Minetti 2002), with the downhill benefit halved because lab values overstate
+     it for real running, and grades capped at ±15%.
+   Returns the window, its clock time, the flat-equivalent time, climb and descent, and quarter-mile splits. */
+function minettiCost(g) { g = Math.max(-0.15, Math.min(0.15, g)); return 155.4 * Math.pow(g, 5) - 30.4 * Math.pow(g, 4) - 43.3 * Math.pow(g, 3) + 46.3 * g * g + 19.5 * g + 3.6; }
+function gradeFactor(g) { var r = minettiCost(g) / 3.6; return g < 0 ? 1 + (r - 1) * 0.5 : r; }   /* effort relative to flat */
+function effortGap(s, distM) {
+  if (!s || !s.d || !s.t || s.d.length < 20) return null;
+  distM = distM || 5000;
+  var P = []; for (var i = 0; i < s.d.length; i++) if (s.d[i] != null && s.t[i] != null && (!P.length || s.d[i] >= P[P.length - 1].d)) P.push({ d: +s.d[i], t: +s.t[i], el: s.el && s.el[i] != null ? +s.el[i] : null, sp: s.sp ? +s.sp[i] : null, gap: s.gap ? +s.gap[i] : null });
+  var n = P.length; if (n < 20 || P[n - 1].d - P[0].d < distM * 0.98) return null;
+  var tAt = function (x) { var lo = 0, hi = n - 1; while (hi - lo > 1) { var m = (lo + hi) >> 1; if (P[m].d < x) lo = m; else hi = m; } var a = P[lo], b = P[hi]; return b.d > a.d ? a.t + (b.t - a.t) * Math.min(1, Math.max(0, (x - a.d) / (b.d - a.d))) : a.t; };
+  var elAt = function (x) { var lo = 0, hi = n - 1; while (hi - lo > 1) { var m = (lo + hi) >> 1; if (P[m].d < x) lo = m; else hi = m; } var a = P[lo], b = P[hi]; if (a.el == null || b.el == null) return a.el != null ? a.el : b.el; return b.d > a.d ? a.el + (b.el - a.el) * Math.min(1, Math.max(0, (x - a.d) / (b.d - a.d))) : a.el; };
+  /* fastest window of distM metres, starting at any recorded point */
+  var best = null; for (var k = 0; k < n && P[k].d + distM <= P[n - 1].d; k++) { var dt = tAt(P[k].d + distM) - P[k].t; if (dt > 0 && (!best || dt < best.t)) best = { d0: P[k].d, d1: P[k].d + distM, t: dt }; }
+  if (!best) return null;
+  /* Garmin's grade-adjusted speed: flat-equivalent time of each recorded interval in the window */
+  var gT = 0, gC = 0, hasG = false;
+  for (var i2 = 1; i2 < n; i2++) { var a = P[i2 - 1], b = P[i2], x0 = Math.max(a.d, best.d0), x1 = Math.min(b.d, best.d1); if (x1 <= x0 || b.d <= a.d) continue; var frac = (x1 - x0) / (b.d - a.d), dtt = (b.t - a.t) * frac; gC += dtt; var sp = (a.sp + b.sp) / 2, gp = (a.gap + b.gap) / 2; if (sp > 0.5 && gp > 0.5) { gT += dtt * sp / gp; hasG = true; } else gT += dtt; }
+  /* the elevation model, 25 m at a time */
+  var STEP = 25, pts = []; for (var x = best.d0 - 75; x <= best.d1 + 75; x += STEP) pts.push({ d: x, el: elAt(Math.max(P[0].d, Math.min(P[n - 1].d, x))) });
+  var hasEl = pts.every(function (p) { return p.el != null; }), own = 0, up = 0, down = 0;
+  if (hasEl) {
+    pts.forEach(function (p, i) { var lo = Math.max(0, i - 2), hi = Math.min(pts.length - 1, i + 2), z = 0; for (var q = lo; q <= hi; q++) z += pts[q].el; p.es = z / (hi - lo + 1); });
+    pts.forEach(function (p, i) { var lo = Math.max(0, i - 1), hi = Math.min(pts.length - 1, i + 1); p.g = (pts[hi].es - pts[lo].es) / ((hi - lo) * STEP); });
+    for (var j = 0; j < pts.length - 1; j++) { var s0 = pts[j].d, s1 = pts[j + 1].d; if (s0 < best.d0 || s1 > best.d1) continue; var dts = tAt(s1) - tAt(s0), dz = pts[j + 1].es - pts[j].es; own += dts / gradeFactor((pts[j].g + pts[j + 1].g) / 2); if (dz > 0) up += dz; else down -= dz; }
+  }
+  var adj = hasG ? gT * (best.t / gC) : hasEl ? own : null; if (!adj) return null;
+  /* quarter-mile splits */
+  var splits = [], Q = MI_M / 4;
+  for (var y = best.d0; y < best.d1 - 30; y += Q) {
+    var y1 = Math.min(best.d1, y + Q), tt = tAt(y1) - tAt(y), len = y1 - y, ft = hasEl ? Math.round((elAt(y1) - elAt(y)) * 3.28084) : null, gt = 0;
+    if (hasG) { for (var i3 = 1; i3 < n; i3++) { var c = P[i3 - 1], e = P[i3], u0 = Math.max(c.d, y), u1 = Math.min(e.d, y1); if (u1 <= u0 || e.d <= c.d) continue; var fr = (u1 - u0) / (e.d - c.d), d3 = (e.t - c.t) * fr, s2 = (c.sp + e.sp) / 2, g2 = (c.gap + e.gap) / 2; gt += s2 > 0.5 && g2 > 0.5 ? d3 * s2 / g2 : d3; } }
+    else { var gg = hasEl ? (elAt(y1) - elAt(y)) / len : 0; gt = tt / gradeFactor(gg); }
+    splits.push({ mi: Math.round((y - best.d0 + len) / MI_M * 100) / 100, len: Math.round(len), pace: Math.round(tt / len * MI_M), gap: Math.round(gt / len * MI_M), ft: ft, grade: hasEl ? Math.round((elAt(y1) - elAt(y)) / len * 1000) / 10 : null });
+  }
+  return { d0: Math.round(best.d0), d1: Math.round(best.d1), t: Math.round(best.t), adj: Math.round(adj), own: hasEl ? Math.round(own) : null, garmin: hasG ? Math.round(gT * (best.t / gC)) : null, src: hasG ? 'garmin' : 'elevation', upFt: Math.round(up * 3.28084), downFt: Math.round(down * 3.28084), splits: splits };
+}
 /* ctx: {laps (with d, type), steps (planned), zz (pace zones, sec/mi [fast, slow]), hrz (hr zones), kind} */
 function terrainReview(T, ctx) {
   if (!T || !T.segs || !T.segs.length) return null;
@@ -4841,7 +4885,7 @@ var api = {
   analyze: analyze, compliance: compliance, weekIntensity: weekIntensity, partKey: partKey, sessionAlternatives: sessionAlternatives, missedThisWeek: missedThisWeek, restDayOffer: restDayOffer, loadFocus: loadFocus, setWeekStart: setWeekStart, rotateProfile: rotateProfile, DOW_ABS: DOW_ABS, DOW_LONG_ABS: DOW_LONG_ABS, fitnessReadings: fitnessReadings, latestReading: latestReading, ltSpeedToPace: ltSpeedToPace, matchGarmin: matchGarmin, readiness: readiness, recommend: recommend, nutrition: nutrition, liftAdvice: liftAdvice,
   weekOf: weekOf, dayAt: dayAt, LADDER: LADDER, partOn: partOn, zonesFor: zonesFor, describe: describe, structure: structure, estMinutes: estMinutes, stepMiles: stepMiles,
   fitItems: fitItems, workoutFile: workoutFile, workoutFit: workoutFit, zipFiles: zipFiles, fitCrc: fitCrc, flattenSteps: flattenSteps,
-  loadMiles: loadMiles, vdotFromThreshold: vdotFromThreshold, vdotFromVo2: vdotFromVo2, hrZones: hrZones, hrAnchors: hrAnchors, lthrCheck: lthrCheck, rirOf: rirOf, e1rmSet: e1rmSet, bestE1: bestE1, loadFor: loadFor, liftNext: liftNext, weekTarget: weekTarget, hrZoneSet: hrZoneSet, checkinFor: checkinFor, maxHrSeen: maxHrSeen, weekStatuses: weekStatuses, liftRotation: liftRotation
+  loadMiles: loadMiles, vdotFromThreshold: vdotFromThreshold, vdotFromVo2: vdotFromVo2, hrZones: hrZones, hrAnchors: hrAnchors, lthrCheck: lthrCheck, rirOf: rirOf, e1rmSet: e1rmSet, bestE1: bestE1, loadFor: loadFor, liftNext: liftNext, effortGap: effortGap, gradeFactor: gradeFactor, weekTarget: weekTarget, hrZoneSet: hrZoneSet, checkinFor: checkinFor, maxHrSeen: maxHrSeen, weekStatuses: weekStatuses, liftRotation: liftRotation
 };
 /* Calendar shifts go through a review: st.calAck holds what you accepted per date ("day" / "eve" / "night",
    "none" for no shift, or "x:<type>" for a shift you chose not to plan around). With prefs.calAuto the
@@ -16516,6 +16560,13 @@ function ttHill(date, g) {
   if (!g) return null;
   var a = ((Store.garmin && Store.garmin.activities) || []).filter(function (x) { return x.id === g.id; })[0];
   if (!a || /treadmill/i.test(a.type || '')) return null;
+  /* best: the run's full trace, adjusted every few seconds (fetched once; the card redraws when it arrives) */
+  var ser = typeof SERIES !== 'undefined' ? SERIES[String(g.id)] : null;
+  if (ser === undefined && typeof seriesFor === 'function' && !ttHill.asked[g.id]) { ttHill.asked[g.id] = 1; seriesFor(g.id, function () { if (App.view === 'today') render(); }); }
+  var eg = ser && ser.s ? E.effortGap(ser.s, 5000) : null;
+  if (eg && eg.t > 0) {
+    var r0 = eg.adj / eg.t; if (r0 > 0.9 && r0 < 1.06) { var sx = Math.round(g.sec * r0); return { sec: sx, diff: g.sec - sx, up: eg.upFt, down: eg.downFt, src: 'trace', via: eg.src, splits: eg.splits, hilly: Math.abs(g.sec - sx) >= 3 }; }
+  }
   var L = (GX().laps || {})[String(g.id)], p5 = g.sec / 3.10686, act = 0, adj = 0, up = 0, down = 0, src = 'laps';
   ((L && L.laps) || []).forEach(function (l) { var d = +l.d || 0, t = +l.t || 0, gp = +l.gap || 0; if (d < 200 || !t || !gp || /REST|RECOVERY|WARMUP|COOLDOWN/.test(l.type || '')) return; if (t / d * 1609.344 > p5 * 1.06) return; act += t; adj += d / gp; up += +l.up || 0; down += +l.down || 0; });
   if (act < 600) { if (!(+a.gapSpd > 0) || !(+a.distM > 0) || !(+(a.movS || a.durS) > 0)) return null; act = +(a.movS || a.durS); adj = +a.distM / +a.gapSpd; up = +a.elevM || 0; down = null; src = 'run'; }
@@ -16532,6 +16583,12 @@ function ttPrevV(date) {
   try { if (g && g.activities) { var g2 = Object.assign({}, g, { activities: g.activities.filter(function (a) { return a.date !== date; }) }); var an = E.analyze(App.plan, st(), g2); if (an && an.vNow) v = an.vNow; } } catch (e) { /* keep current */ }
   ttPrevV.k = key; ttPrevV.v = v; return v;
 }
+ttHill.asked = {};
+function ttSplitsHTML(hl) {
+  if (!hl || !hl.splits || !hl.splits.length) return '';
+  return '<details class="ttsplits"><summary class="small">Quarter-mile splits: actual and hill-adjusted</summary><div class="scroll"><table class="t fit"><thead><tr><th>Mile</th><th class="num">Pace</th><th class="num">Grade</th><th class="num">Adjusted</th></tr></thead><tbody>' +
+    hl.splits.map(function (x) { return '<tr><td>' + x.mi.toFixed(2) + '</td><td class="num mono">' + pace(x.pace) + '</td><td class="num">' + (x.grade != null ? (x.grade > 0 ? '+' : '') + x.grade.toFixed(1) + '%' : '–') + '</td><td class="num mono"><b>' + pace(x.gap) + '</b></td></tr>'; }).join('') + '</tbody></table></div><p class="tiny muted">Adjusted = the pace that effort is worth on flat ground. Climbs show faster adjusted paces, descents slower.</p></details>';
+}
 function ttCard() {
   var seen = st().seen || {}, h = '';
   ttDays().forEach(function (t) {
@@ -16545,7 +16602,7 @@ function ttCard() {
     if (!g && !l) return;   /* nothing synced yet */
     h += '<section class="card offer ttask"><div class="eyebrow">5K time trial · ' + day + '</div><h3>Log your time trial?</h3>' +
       (g ? '<p class="small">Garmin\'s fastest 5K in this run: <b class="mono">' + E.clock(g.sec) + '</b> (' + pace(g.sec / 3.10686) + '/mi). Your fitness going in predicted <b class="mono">' + E.clock(E.predict(ttPrevV(t.date), 3.10686)) + '</b>.</p>' +
-        (hl && hl.hilly ? '<div class="banner info small tthill"><b>Hills:</b> ' + (hl.up ? 'about ' + hl.up + ' ft of climbing' + (hl.down != null ? ' and ' + hl.down + ' ft of descent' : '') + ' during the trial. ' : '') + 'On flat ground that effort is worth about <b class="mono">' + E.clock(hl.sec) + '</b> (' + pace(hl.sec / 3.10686) + '/mi), from Garmin\'s grade-adjusted pace' + (hl.src === 'run' ? ' for the whole run, so treat it as a rough guide' : '') + '. ' + (hl.diff > 0 ? 'The hill-adjusted time sets your paces from your real fitness.' : 'The route ran downhill overall, so the adjusted time is slower.') + '</div>' : '') : '<p class="small">Your run synced, but Garmin didn\'t find a 5K split in it. Enter your time to update your paces.</p>') +
+        (hl && hl.hilly ? '<div class="banner info small tthill"><b>Hills:</b> ' + (hl.up ? 'about ' + hl.up + ' ft of climbing' + (hl.down != null ? ' and ' + hl.down + ' ft of descent' : '') + ' during the trial. ' : '') + 'On flat ground that effort is worth about <b class="mono">' + E.clock(hl.sec) + '</b> (' + pace(hl.sec / 3.10686) + '/mi), ' + (hl.src === 'trace' ? 'adjusting every few seconds of the trial for the grade you were on' + (hl.via === 'elevation' ? ' (from your elevation trace)' : ' (Garmin\'s grade-adjusted pace)') : 'from Garmin\'s grade-adjusted pace' + (hl.src === 'run' ? ' for the whole run, so treat it as a rough guide' : ' for each lap')) + '. ' + (hl.diff > 0 ? 'The hill-adjusted time sets your paces from your real fitness.' : 'The route ran downhill overall, so the adjusted time is slower.') + '</div>' + ttSplitsHTML(hl) : '') : '<p class="small">Your run synced, but Garmin didn\'t find a 5K split in it. Enter your time to update your paces.</p>') +
       '<p class="tiny muted">Logging it resets every training pace from ' + day + ' on, whether it\'s faster or slower than predicted.</p><div class="btns">' +
       (g && hl && hl.hilly ? '<button class="btn sm primary" data-act="tt-use" data-arg="' + jattr({ date: t.date, sec: hl.sec, raw: g.sec }) + '">Use ' + E.clock(hl.sec) + ' (hill-adjusted)</button><button class="btn sm" data-act="tt-use" data-arg="' + jattr({ date: t.date, sec: g.sec }) + '">Use ' + E.clock(g.sec) + ' (actual)</button>' : g ? '<button class="btn sm primary" data-act="tt-use" data-arg="' + jattr({ date: t.date, sec: g.sec }) + '">Use ' + E.clock(g.sec) + '</button>' : '') +
       '<button class="btn sm' + (g ? '' : ' primary') + '" data-act="sheet" data-arg="' + jattr({ sheet: 'run', date: t.date, slot: 'run' }) + '">' + (g ? 'Enter a different time' : 'Enter my time') + '</button>' +

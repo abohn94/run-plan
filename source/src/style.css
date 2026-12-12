@@ -1356,3 +1356,4 @@ input.i[data-dl] { padding-right: 40px; background-image: url("data:image/svg+xm
 /* threshold heart rate cross-check */
 .ltcnums { display: flex; gap: 18px; margin: 2px 0 4px; } .ltcnums span { display: grid; font-size: .72rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
 .ltcnums b { font-size: 1.4rem; color: var(--ink); letter-spacing: -.02em; text-transform: none; }
+.ttsplits { margin-top: 8px; } .ttsplits summary { cursor: pointer; color: var(--blue); font-weight: 700; } .ttsplits table { margin-top: 6px; } .ttsplits td, .ttsplits th { padding: 4px 6px; }

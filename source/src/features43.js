@@ -20,6 +20,13 @@ function ttHill(date, g) {
   if (!g) return null;
   var a = ((Store.garmin && Store.garmin.activities) || []).filter(function (x) { return x.id === g.id; })[0];
   if (!a || /treadmill/i.test(a.type || '')) return null;
+  /* best: the run's full trace, adjusted every few seconds (fetched once; the card redraws when it arrives) */
+  var ser = typeof SERIES !== 'undefined' ? SERIES[String(g.id)] : null;
+  if (ser === undefined && typeof seriesFor === 'function' && !ttHill.asked[g.id]) { ttHill.asked[g.id] = 1; seriesFor(g.id, function () { if (App.view === 'today') render(); }); }
+  var eg = ser && ser.s ? E.effortGap(ser.s, 5000) : null;
+  if (eg && eg.t > 0) {
+    var r0 = eg.adj / eg.t; if (r0 > 0.9 && r0 < 1.06) { var sx = Math.round(g.sec * r0); return { sec: sx, diff: g.sec - sx, up: eg.upFt, down: eg.downFt, src: 'trace', via: eg.src, splits: eg.splits, hilly: Math.abs(g.sec - sx) >= 3 }; }
+  }
   var L = (GX().laps || {})[String(g.id)], p5 = g.sec / 3.10686, act = 0, adj = 0, up = 0, down = 0, src = 'laps';
   ((L && L.laps) || []).forEach(function (l) { var d = +l.d || 0, t = +l.t || 0, gp = +l.gap || 0; if (d < 200 || !t || !gp || /REST|RECOVERY|WARMUP|COOLDOWN/.test(l.type || '')) return; if (t / d * 1609.344 > p5 * 1.06) return; act += t; adj += d / gp; up += +l.up || 0; down += +l.down || 0; });
   if (act < 600) { if (!(+a.gapSpd > 0) || !(+a.distM > 0) || !(+(a.movS || a.durS) > 0)) return null; act = +(a.movS || a.durS); adj = +a.distM / +a.gapSpd; up = +a.elevM || 0; down = null; src = 'run'; }
@@ -36,6 +43,12 @@ function ttPrevV(date) {
   try { if (g && g.activities) { var g2 = Object.assign({}, g, { activities: g.activities.filter(function (a) { return a.date !== date; }) }); var an = E.analyze(App.plan, st(), g2); if (an && an.vNow) v = an.vNow; } } catch (e) { /* keep current */ }
   ttPrevV.k = key; ttPrevV.v = v; return v;
 }
+ttHill.asked = {};
+function ttSplitsHTML(hl) {
+  if (!hl || !hl.splits || !hl.splits.length) return '';
+  return '<details class="ttsplits"><summary class="small">Quarter-mile splits: actual and hill-adjusted</summary><div class="scroll"><table class="t fit"><thead><tr><th>Mile</th><th class="num">Pace</th><th class="num">Grade</th><th class="num">Adjusted</th></tr></thead><tbody>' +
+    hl.splits.map(function (x) { return '<tr><td>' + x.mi.toFixed(2) + '</td><td class="num mono">' + pace(x.pace) + '</td><td class="num">' + (x.grade != null ? (x.grade > 0 ? '+' : '') + x.grade.toFixed(1) + '%' : '–') + '</td><td class="num mono"><b>' + pace(x.gap) + '</b></td></tr>'; }).join('') + '</tbody></table></div><p class="tiny muted">Adjusted = the pace that effort is worth on flat ground. Climbs show faster adjusted paces, descents slower.</p></details>';
+}
 function ttCard() {
   var seen = st().seen || {}, h = '';
   ttDays().forEach(function (t) {
@@ -49,7 +62,7 @@ function ttCard() {
     if (!g && !l) return;   /* nothing synced yet */
     h += '<section class="card offer ttask"><div class="eyebrow">5K time trial · ' + day + '</div><h3>Log your time trial?</h3>' +
       (g ? '<p class="small">Garmin\'s fastest 5K in this run: <b class="mono">' + E.clock(g.sec) + '</b> (' + pace(g.sec / 3.10686) + '/mi). Your fitness going in predicted <b class="mono">' + E.clock(E.predict(ttPrevV(t.date), 3.10686)) + '</b>.</p>' +
-        (hl && hl.hilly ? '<div class="banner info small tthill"><b>Hills:</b> ' + (hl.up ? 'about ' + hl.up + ' ft of climbing' + (hl.down != null ? ' and ' + hl.down + ' ft of descent' : '') + ' during the trial. ' : '') + 'On flat ground that effort is worth about <b class="mono">' + E.clock(hl.sec) + '</b> (' + pace(hl.sec / 3.10686) + '/mi), from Garmin\'s grade-adjusted pace' + (hl.src === 'run' ? ' for the whole run, so treat it as a rough guide' : '') + '. ' + (hl.diff > 0 ? 'The hill-adjusted time sets your paces from your real fitness.' : 'The route ran downhill overall, so the adjusted time is slower.') + '</div>' : '') : '<p class="small">Your run synced, but Garmin didn\'t find a 5K split in it. Enter your time to update your paces.</p>') +
+        (hl && hl.hilly ? '<div class="banner info small tthill"><b>Hills:</b> ' + (hl.up ? 'about ' + hl.up + ' ft of climbing' + (hl.down != null ? ' and ' + hl.down + ' ft of descent' : '') + ' during the trial. ' : '') + 'On flat ground that effort is worth about <b class="mono">' + E.clock(hl.sec) + '</b> (' + pace(hl.sec / 3.10686) + '/mi), ' + (hl.src === 'trace' ? 'adjusting every few seconds of the trial for the grade you were on' + (hl.via === 'elevation' ? ' (from your elevation trace)' : ' (Garmin\'s grade-adjusted pace)') : 'from Garmin\'s grade-adjusted pace' + (hl.src === 'run' ? ' for the whole run, so treat it as a rough guide' : ' for each lap')) + '. ' + (hl.diff > 0 ? 'The hill-adjusted time sets your paces from your real fitness.' : 'The route ran downhill overall, so the adjusted time is slower.') + '</div>' + ttSplitsHTML(hl) : '') : '<p class="small">Your run synced, but Garmin didn\'t find a 5K split in it. Enter your time to update your paces.</p>') +
       '<p class="tiny muted">Logging it resets every training pace from ' + day + ' on, whether it\'s faster or slower than predicted.</p><div class="btns">' +
       (g && hl && hl.hilly ? '<button class="btn sm primary" data-act="tt-use" data-arg="' + jattr({ date: t.date, sec: hl.sec, raw: g.sec }) + '">Use ' + E.clock(hl.sec) + ' (hill-adjusted)</button><button class="btn sm" data-act="tt-use" data-arg="' + jattr({ date: t.date, sec: g.sec }) + '">Use ' + E.clock(g.sec) + ' (actual)</button>' : g ? '<button class="btn sm primary" data-act="tt-use" data-arg="' + jattr({ date: t.date, sec: g.sec }) + '">Use ' + E.clock(g.sec) + '</button>' : '') +
       '<button class="btn sm' + (g ? '' : ' primary') + '" data-act="sheet" data-arg="' + jattr({ sheet: 'run', date: t.date, slot: 'run' }) + '">' + (g ? 'Enter a different time' : 'Enter my time') + '</button>' +
