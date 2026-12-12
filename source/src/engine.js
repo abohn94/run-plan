@@ -1922,8 +1922,8 @@ function lthrCheck(garmin, extra, st, vNow, garminLthr) {
   Object.keys(st.logs || {}).forEach(function (d) {
     ['run', 'xrun'].forEach(function (slot) {
       var r = (st.logs[d] || {})[slot]; if (!r || !r.seg || !r.seg.race || !(r.seg.sec > 0) || diffD(d, t0) > 120 || d > t0) return;
-      var mins = r.seg.sec / 60; if (mins < 15 || mins > 75) return;
-      var segPace = r.seg.sec / r.seg.mi;
+      var clk = +r.seg.raw || r.seg.sec, mins = clk / 60; if (mins < 15 || mins > 75) return;   /* clock time, not a hill-adjusted one: laps are matched on what was run */
+      var segPace = clk / r.seg.mi;
       lapsOn(d).forEach(function (ls) {
         var hard = ls.filter(function (l) { var p = pc(l); return p && l.hr > 90 && p <= segPace * 1.06 && !/REST|RECOVERY/.test(l.type || ''); });
         var el = 0, sum = 0, w = 0;
