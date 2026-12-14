@@ -218,7 +218,7 @@ function newWorkout(date, key) {
     return wk;
   }
   var wkOf = App.plan ? E.weekOf(App.plan, date) : null;
-  wk.v = part && part.key === key && part.v != null ? part.v : E.liftVar(wkOf ? wkOf.n : 1);
+  wk.v = part && part.key === key && part.v != null ? part.v : E.liftV(key, wkOf ? wkOf.n : 1);
   var m = E.liftMod(key, wk.v);
   if (m) m.blocks.forEach(function (b) { b.ex.forEach(function (x) { if (LIFT_SKIP2[x.n] || x.wu) return; wk.ex.push(exFromModule(x, lp, date)); }); });
   return wk;

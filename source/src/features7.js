@@ -345,7 +345,7 @@ function autoLiftLogs() {
     var day = dayOf(d), part = day && day.parts.filter(function (p) { return p.type === 'strength'; })[0]; if (!part) return;
     var act = (e.sets || []).filter(function (s) { return s.type === 'ACTIVE' && s.reps; }); if (!act.length) return;
     var known = act.filter(function (s) { return s.cat && s.cat !== 'UNKNOWN'; }).length; if (known / act.length < 0.6) return;
-    var m = E.liftMod(part.key, part.v, part.mix), subs = st().subs || {}, plan = [];
+    var m = E.liftMod(part.key, part.v, part.mix), subs = subsOn(d), plan = [];
     m.blocks.forEach(function (b) { if (/stretch|mobility|warm/i.test(b.t)) return; b.ex.forEach(function (x2) { if (!x2.wu) plan.push(subs[x2.n] || x2.n); }); });
     var groups = []; act.forEach(function (s) { var g = groups[groups.length - 1]; if (g && g.cat === s.cat) g.sets.push(s); else groups.push({ cat: s.cat, sets: [s] }); });
     var used = {}, ex = {};

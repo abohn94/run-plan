@@ -2656,8 +2656,11 @@ function mkQuality(w, sess, q, zz) {
 function easyPart(title, mi, type, zz, note) {
   return { type: type, role: type, title: title, mi: mi, steps: [run(mi, type === 'recovery' ? 'REC' : 'E')], note: note || (type === 'recovery' ? 'Slower than you think. This run helps you absorb yesterday\'s work.' : 'Conversational effort. You should be able to speak in full sentences.') };
 }
+/* the session version for a plan week: the 4-week rotation (0-2), plus 3 on odd weeks, when every bench press flips
+   between flat and incline so both get trained (see benchFlip) */
+function liftV(key, n) { return (LIFT_VARS[key] ? liftVar(n) : 0) + ((n || 1) % 2 === 1 ? 3 : 0); }
 function liftPart(key, lp, w, note) {
-  var v = LIFT_VARS[key] ? liftVar(w && w.n) : 0, mod = liftMod(key, v);
+  var v = liftV(key, w && w.n), mod = liftMod(key, v);
   var min = mod.blocks.reduce(function (a, b) { return a + b.min; }, 0);
   return { type: 'strength', role: 'lift', key: key, v: v, lp: lp, title: (key === 'UB' || key === 'HT' || key === 'ACT') ? mod.name : 'Strength ' + key + ': ' + mod.name, min: min, note: note || mod.focus };
 }
@@ -3983,7 +3986,7 @@ var SP_POOL = {
     pe('Glute bridge', 'bw', '', 'Squeeze at the top for 2 s, ribs down.', 1), pe('Single-leg glute bridge', 'bw', '', 'One knee hugged in, drive through the working heel.', 2), pe('Single-leg hip thrust', 'bw', '', 'Shoulders on a bench or couch, full range, 1 s squeeze.', 3)],
   lunge: [pe('Dumbbell Bulgarian split squat', 'db', 'knees', 'Rear foot up, lean slightly forward for more glute.'), pe('Dumbbell walking lunge', 'db', 'knees', 'Long steps, back knee kisses the floor.'), pe('Dumbbell step-up', 'db', '', 'Whole foot on the box, drive through the heel, slow down.'), pe('Dumbbell reverse lunge', 'db', '', 'Step back long, front shin vertical.'), pe('Reverse lunge', 'bw', '', 'Step back, tall torso, push through the front heel.'), pe('Step-up', 'bw', '', 'Use a sturdy step or bench, lower slowly.')],
   hpush: [pe('Barbell bench press', 'gym', 'shoulders', 'Shoulder blades pinned, bar to the lower chest.'), pe('Dumbbell bench press', 'db', '', 'Press up and slightly in, 2 s lowering.'), pe('Incline dumbbell press', 'db', '', 'Bench at 30°, elbows about 45° from the body.'), pe('Machine chest press', 'gym', '', 'Handles at mid-chest, press without shrugging.'), pe('Band chest press', 'band', '', 'Band behind the back, press forward and together.'),
-    pe('Incline push-up', 'bw', '', 'Hands on a bench, body in one line.', 1), pe('Push-up', 'bw', '', 'Body in one line, chest to a fist height off the floor.', 2), pe('Diamond push-up', 'bw', '', 'Hands together under the chest, elbows close.', 3), pe('Archer push-up', 'bw', 'shoulders', 'Shift over one arm while the other stays straight.', 4)],
+    pe('Incline push-up', 'bw', '', 'Hands on a bench, body in one line.', 1), pe('Push-up', 'bw', '', 'Body in one line, chest to a fist height off the floor.', 2), pe('Diamond push-up', 'bw', '', 'Hands together under the chest, elbows close.', 3), pe('Archer push-up', 'bw', 'shoulders', 'Shift over one arm while the other stays straight.', 4), pe('Incline barbell bench press', 'gym', 'shoulders', 'Bench at 30°, bar to the upper chest, elbows about 45° from the body.')],
   vpush: [pe('Seated dumbbell overhead press', 'db', 'shoulders', 'Ribs down, press straight up.'), pe('Standing barbell overhead press', 'gym', 'shoulders back', 'Squeeze the glutes, bar travels in a straight line.'), pe('Landmine press', 'gym', '', 'Press up and forward along the bar\'s arc.'), pe('Dumbbell Arnold press', 'db', 'shoulders', 'Rotate the palms out as you press.'), pe('Half-kneeling band press', 'band', '', 'Tall half-kneel, press the band overhead.'),
     pe('Pike push-up', 'bw', 'shoulders', 'Hips high, lower the head between the hands.', 1), pe('Elevated pike push-up', 'bw', 'shoulders', 'Feet on a bench, more weight over the hands.', 2)],
   hpull: [pe('Seated cable row', 'gym', '', 'Chest tall, pull the elbows past the ribs, pause.'), pe('Chest-supported dumbbell row', 'db', '', 'Chest on an incline bench, elbows to the hips.'), pe('One-arm dumbbell row', 'db', '', 'Knee and hand on the bench, row to the hip.'), pe('Barbell bent-over row', 'gym', 'back', 'Hinge to 45°, row to the belly button.'), pe('Band row', 'band', '', 'Anchor the band, squeeze the shoulder blades.'),
@@ -4240,9 +4243,15 @@ function loadFor(e1, reps, rir, step) { step = step || 5; if (!(e1 > 0)) return 
    and add reps (Plotkin 2022: both work). When last time didn't follow the prescription (a pyramid, a heavy single,
    different reps), the weight comes from the estimated max and the prescribed effort, never from the heaviest weight
    touched. */
-function liftNext(n, rx, h, lp, lastRpe, onDate) {
+function liftNext(n, rx, h, lp, lastRpe, onDate, rel) {
   var m = /(\d+)\s*[×x]\s*(\d+)/.exec(String(rx || '')), need = m ? +m[1] : 3, reps = m ? +m[2] : 8;
   var out = { kind: 'start', w: null, need: need, reps: reps };
+  if ((!h || !h.length) && rel && rel.h && rel.h.length) {
+    var rl = rel.h[rel.h.length - 1], rtop = rl.sets.reduce(function (a, x) { return Math.max(a, +x.w || 0); }, 0), rs = rtop < 40 && !PN_DB.test(n) ? 2.5 : 5;
+    var re1 = bestE1(rl.sets, rel.rpe >= 8 ? 0 : 1) * rel.f;
+    if (re1 > 0) { out.kind = 'rel'; out.rel = rel.n; out.e1 = re1; out.w = loadFor(re1, reps, rirOf(rx), rs); }
+    return out;
+  }
   if (!h || !h.length) return out;
   var last = h[h.length - 1], topW = last.sets.reduce(function (a, x) { return Math.max(a, +x.w || 0); }, 0);
   out.last = last; out.topW = topW; if (!topW) { out.kind = 'bw'; return out; }
@@ -4395,6 +4404,30 @@ liftMod = function (key, v, mix) {
   });
   return ch ? Object.assign({}, m, { blocks: blocks }) : m;
 };
+
+/* ---- flat and incline bench alternate week to week (v >= 3 marks the incline weeks) ----
+   Every bench press in a session swaps with its incline (or flat) partner on the same equipment, so each week trains
+   one and the next week the other. Supersets and goal notes carry over. */
+var BENCH_FLIP = { 'Barbell bench press': 'Incline barbell bench press', 'Incline barbell bench press': 'Barbell bench press', 'Dumbbell bench press': 'Incline dumbbell press', 'Incline dumbbell press': 'Dumbbell bench press' };
+var INCLINE_CUE = { 'Incline barbell bench press': 'Bench at about 30°, shoulder blades pinned, lower the bar to the upper chest just under the collarbones, elbows about 45° from the body.', 'Incline dumbbell press': 'Bench at about 30°, let the dumbbells sink for a deep chest stretch, elbows about 45° from the body.', 'Barbell bench press': 'Shoulder blades pinned back and down, feet planted, bar to the lower chest.', 'Dumbbell bench press': 'Deep stretch at the bottom, press up and slightly in.' };
+var _liftMod1 = liftMod;
+liftMod = function (key, v, mix) {
+  var m = _liftMod1(key, v, mix); if (!m || !m.blocks || Math.floor((v || 0) / 3) % 2 !== 1) return m;
+  var ch = false;
+  var blocks = m.blocks.map(function (b) {
+    var ex = b.ex.map(function (x) {
+      var to = !x.wu && BENCH_FLIP[x.n]; if (!to) return x; ch = true;
+      var keep = (/Superset: [^.]*\.[^.]*\./.exec(x.cue || '') || [''])[0], goal = /^Your goal lift\./.test(x.cue || ''), alone = /Lifting alone: [^]*$/.exec(x.cue || '');
+      var cue = (goal ? (/incline/i.test(to) ? 'Incline week: builds the upper chest and shoulders behind your bench goal. ' : 'Your goal lift. ') : '') + INCLINE_CUE[to] + (keep ? ' ' + keep : '') + (alone ? ' ' + alone[0] : '');
+      return Object.assign({}, x, { n: to, cue: cue, flip: x.n });
+    });
+    return Object.assign({}, b, { ex: ex });
+  });
+  return ch ? Object.assign({}, m, { blocks: blocks }) : m;
+};
+/* a lift you haven't logged yet can start from a close relative you have: incline presses run about 80% of the flat lift */
+var LIFT_REL = { 'Incline barbell bench press': ['Barbell bench press', 0.8], 'Incline dumbbell press': ['Dumbbell bench press', 0.8] };
+
 
 /* ---------- Hills and flats: section-by-section run review ----------
    A run is split into climbs, descents and flat stretches from the elevation trace (smoothed over ~100 m, grade over 50 m,
@@ -4894,7 +4927,7 @@ var api = {
   analyze: analyze, compliance: compliance, weekIntensity: weekIntensity, partKey: partKey, sessionAlternatives: sessionAlternatives, missedThisWeek: missedThisWeek, restDayOffer: restDayOffer, loadFocus: loadFocus, setWeekStart: setWeekStart, rotateProfile: rotateProfile, DOW_ABS: DOW_ABS, DOW_LONG_ABS: DOW_LONG_ABS, fitnessReadings: fitnessReadings, latestReading: latestReading, ltSpeedToPace: ltSpeedToPace, matchGarmin: matchGarmin, readiness: readiness, recommend: recommend, nutrition: nutrition, liftAdvice: liftAdvice,
   weekOf: weekOf, dayAt: dayAt, LADDER: LADDER, partOn: partOn, zonesFor: zonesFor, describe: describe, structure: structure, estMinutes: estMinutes, stepMiles: stepMiles,
   fitItems: fitItems, workoutFile: workoutFile, workoutFit: workoutFit, zipFiles: zipFiles, fitCrc: fitCrc, flattenSteps: flattenSteps,
-  loadMiles: loadMiles, vdotFromThreshold: vdotFromThreshold, vdotFromVo2: vdotFromVo2, hrZones: hrZones, hrAnchors: hrAnchors, lthrCheck: lthrCheck, rirOf: rirOf, e1rmSet: e1rmSet, bestE1: bestE1, loadFor: loadFor, liftNext: liftNext, effortGap: effortGap, gradeFactor: gradeFactor, weekTarget: weekTarget, hrZoneSet: hrZoneSet, checkinFor: checkinFor, maxHrSeen: maxHrSeen, weekStatuses: weekStatuses, liftRotation: liftRotation
+  loadMiles: loadMiles, vdotFromThreshold: vdotFromThreshold, vdotFromVo2: vdotFromVo2, hrZones: hrZones, hrAnchors: hrAnchors, lthrCheck: lthrCheck, rirOf: rirOf, e1rmSet: e1rmSet, bestE1: bestE1, loadFor: loadFor, liftNext: liftNext, liftV: liftV, LIFT_REL: LIFT_REL, effortGap: effortGap, gradeFactor: gradeFactor, weekTarget: weekTarget, hrZoneSet: hrZoneSet, checkinFor: checkinFor, maxHrSeen: maxHrSeen, weekStatuses: weekStatuses, liftRotation: liftRotation
 };
 /* Calendar shifts go through a review: st.calAck holds what you accepted per date ("day" / "eve" / "night",
    "none" for no shift, or "x:<type>" for a shift you chose not to plan around). With prefs.calAuto the
@@ -7015,7 +7048,7 @@ function newWorkout(date, key) {
     return wk;
   }
   var wkOf = App.plan ? E.weekOf(App.plan, date) : null;
-  wk.v = part && part.key === key && part.v != null ? part.v : E.liftVar(wkOf ? wkOf.n : 1);
+  wk.v = part && part.key === key && part.v != null ? part.v : E.liftV(key, wkOf ? wkOf.n : 1);
   var m = E.liftMod(key, wk.v);
   if (m) m.blocks.forEach(function (b) { b.ex.forEach(function (x) { if (LIFT_SKIP2[x.n] || x.wu) return; wk.ex.push(exFromModule(x, lp, date)); }); });
   return wk;
@@ -7599,10 +7632,16 @@ function setsVolume(ss) { return ss.reduce(function (t, x) { return t + (+x.w ||
 function wkVolume(w) { var v = 0; (w || App.wk || { ex: [] }).ex.forEach(function (x) { v += setsVolume(x.sets.filter(function (s) { return s.done; })); }); return v; }
 function lbs(v) { return Math.round(v).toLocaleString() + ' lb'; }
 function round5(x, inc) { inc = inc || 5; return Math.round(x / inc) * inc; }
+/* a lift not logged yet can start from a close relative you have logged (incline from flat bench) */
+function relOf(n, date) { var r = E.LIFT_REL && E.LIFT_REL[n]; if (!r) return null; var h = liftHistory(r[0], date); if (!h.length) return null; var l = ((st().logs || {})[h[h.length - 1].date] || {}).lift; return { n: r[0], f: r[1], h: h, rpe: l && l.rpe }; }
 function overload(n, rx, date, lp) {
   var h = liftHistory(n, date), tg = rxParse(rx), inc = DBELL.test(n) ? 5 : LOWER.test(n) ? 10 : 5;
   var out = { text: '', w: null, r: tg.reps, plateau: null, kind: 'start' };
-  if (!h.length) { out.text = 'First time logging this. Pick a weight you could lift for about ' + (tg.reps + 3) + ' reps, so the last rep of each set feels like a 7 out of 10.'; return out; }
+  if (!h.length) {
+    var rc = E.liftNext(n, rx, h, lp, null, date, relOf(n, date));
+    if (rc.kind === 'rel' && rc.w) { out.kind = 'calc'; out.w = rc.w; out.text = 'First time logging this. From your ' + rc.rel.toLowerCase() + ' (estimated max about ' + Math.round(rc.e1 / 0.8 / 5) * 5 + ' lb), incline usually runs about 80% of flat, so start at ' + rc.w + ' lb for ' + tg.sets + '×' + tg.reps + '. If the first set moves easily, add 5–10 lb.'; return out; }
+    out.text = 'First time logging this. Pick a weight you could lift for about ' + (tg.reps + 3) + ' reps, so the last rep of each set feels like a 7 out of 10.'; return out;
+  }
   var last = h[h.length - 1], topW = last.sets.reduce(function (m, s) { return Math.max(m, +s.w || 0); }, 0);
   var lastRpe = ((st().logs || {})[last.date] || {}).lift; lastRpe = lastRpe && lastRpe.rpe;
   if (!topW) {
@@ -7610,7 +7649,7 @@ function overload(n, rx, date, lp) {
     out.kind = 'bw'; out.text = allR ? 'Bodyweight: you hit ' + last.sets.map(function (s) { return s.r; }).join(', ') + ' reps. Add 1–2 reps per set, or hold a light dumbbell.' : 'Bodyweight: match or beat last time (' + last.sets.map(function (s) { return s.r; }).join(', ') + ' reps).';
     return out;
   }
-  var c = E.liftNext(n, rx, h, lp, lastRpe, date), W = c.W, need = c.need, step = c.step, best = c.best, rir = c.rir;
+  var c = E.liftNext(n, rx, h, lp, lastRpe, date, relOf(n, date)), W = c.W, need = c.need, step = c.step, best = c.best, rir = c.rir;
   out.kind = c.kind; out.w = c.w; inc = c.inc;
   var calcText = function (w) { return 'Last time your best set was ' + best.w + ' × ' + best.r + ', which puts your max around ' + Math.round(c.e1 / 5) * 5 + ' lb. For ' + need + '×' + tg.reps + (rir ? ' with about ' + rir + ' rep' + (rir > 1 ? 's' : '') + ' left in the tank' : '') + ', use ' + w + ' lb' + (DBELL.test(n) ? ' per hand' : '') + ' for every set. If the first set moves easily, add ' + step + ' lb; if the last reps grind, drop ' + step + '.'; };
   var reps = function () { return c.work.map(function (s) { return s.r; }).join(', '); };
@@ -8240,29 +8279,45 @@ X('Lateral skater hops', 'jump', 'None', 'glutes adductors', 'quads calves', 'Ho
 X('Alternate-leg bounds', 'jump', 'Open space', 'glutes hams', 'calves quads', 'Run with exaggerated, springy strides.|Drive the knee up and push the ground away behind you.', 'Think long and floaty, not fast.', 'Skipping for height|Lateral skater hops|Split-squat jump');
 X('Split-squat jump', 'jump', 'None', 'quads glutes', 'calves', 'Start in a lunge.|Jump straight up and land in a lunge on the same side.|Finish the reps, then switch legs.', 'Soft landings; torso tall.', 'Squat jump|Alternate-leg bounds|Dumbbell walking lunge');
 /* heavy lower */
-X('Back squat', 'squat', 'Barbell and rack', 'quads glutes', 'adductors lowback hams abs', 'Set the bar on your upper back and step back, feet about shoulder width.|Take a big breath, brace, and sit down between your hips.|Go as deep as you can keep your back position, then drive up.', 'Knees track over the toes; do not let them cave in.|Keep the whole foot planted.|The breath and brace come before every rep.', 'Goblet squat|Leg press|Front squat|Dumbbell Bulgarian split squat', 1);
-X('Front squat', 'squat', 'Barbell and rack', 'quads glutes', 'abs upperback adductors', 'Rest the bar on the front of your shoulders with elbows high.|Sit straight down with a tall chest.|Drive up, leading with the elbows.', 'If the wrists complain, cross the arms or use straps.|Elbows up the whole time.', 'Goblet squat|Back squat|Leg press', 1);
+X('Back squat', 'squat', 'Barbell and rack', 'quads glutes', 'adductors lowback hams abs', 'Set the bar on your upper back and step back, feet about shoulder width.|Take a big breath, brace, and sit down between your hips.|Go as deep as you can keep your back position, then drive up.', 'Knees track over the toes; do not let them cave in.|Keep the whole foot planted.|The breath and brace come before every rep.', 'Dumbbell squat|Goblet squat|Leg press|Front squat|Dumbbell Bulgarian split squat', 1);
+X('Front squat', 'squat', 'Barbell and rack', 'quads glutes', 'abs upperback adductors', 'Rest the bar on the front of your shoulders with elbows high.|Sit straight down with a tall chest.|Drive up, leading with the elbows.', 'If the wrists complain, cross the arms or use straps.|Elbows up the whole time.', 'Dumbbell front squat|Goblet squat|Back squat|Leg press', 1);
 X('Paused back squat', 'squat', 'Barbell and rack', 'quads glutes', 'adductors lowback abs', 'Squat as normal.|Hold the bottom position for a full two seconds, staying tight.|Drive up without bouncing.', 'Use about 10% less than your normal squat.|Do not relax in the hole.', 'Back squat|Goblet squat|Leg press', 1);
 X('Trap-bar deadlift', 'hinge', 'Trap (hex) bar', 'glutes hams quads', 'lowback traps forearms', 'Stand inside the bar with feet hip width.|Hinge and bend the knees to grip, chest up, back flat.|Push the floor away and stand tall; lower under control.', 'Squeeze the glutes at the top, do not lean back.|Reset each rep from a dead stop.', 'Conventional deadlift|Dumbbell Romanian deadlift|Kettlebell deadlift');
-X('Conventional deadlift', 'hinge', 'Barbell', 'glutes hams lowback', 'quads traps lats forearms', 'Bar over mid-foot, feet hip width.|Hinge to grip, shins to the bar, chest up, lats tight.|Push the floor away and stand tall, bar close to the legs.', 'Flat back from start to finish.|Think "push the floor", not "pull the bar".', 'Trap-bar deadlift|Barbell Romanian deadlift|Kettlebell deadlift');
+X('Conventional deadlift', 'hinge', 'Barbell', 'glutes hams lowback', 'quads traps lats forearms', 'Bar over mid-foot, feet hip width.|Hinge to grip, shins to the bar, chest up, lats tight.|Push the floor away and stand tall, bar close to the legs.', 'Flat back from start to finish.|Think "push the floor", not "pull the bar".', 'Dumbbell deadlift|Trap-bar deadlift|Barbell Romanian deadlift|Kettlebell deadlift');
 X('Barbell Romanian deadlift', 'hinge', 'Barbell', 'hams glutes', 'lowback lats forearms', 'Stand tall holding the bar.|Push the hips back with soft knees, sliding the bar down the thighs.|Stop when the hamstrings are fully stretched, then stand tall.', 'The bar never leaves your legs.|The knees bend a little and then stop.', 'Dumbbell Romanian deadlift|Trap-bar deadlift|Back extension', 1);
 X('Barbell reverse lunge', 'lunge', 'Barbell or dumbbells', 'quads glutes', 'hams adductors abs', 'Take a long step back and lower the back knee toward the floor.|Keep the front shin close to vertical.|Drive through the front heel to stand.', 'All reps on one leg, then switch.|Torso tall.', 'Dumbbell walking lunge|Dumbbell Bulgarian split squat|Dumbbell step-up', 1);
-X('Dumbbell step-up', 'lunge', 'Box and dumbbells', 'quads glutes', 'hams calves', 'Put one whole foot on a knee-high box.|Stand up without pushing off the bottom leg.|Lower for three seconds.', 'Lean slightly forward; keep the hips level.', 'Barbell reverse lunge|Dumbbell Bulgarian split squat|Leg press (single leg)');
-X('Front-foot-elevated split squat', 'lunge', 'Low plate and dumbbells', 'quads glutes', 'hipflex adductors', 'Front foot on a low plate, back foot behind you on the toes.|Sink straight down until the back knee nearly touches.|Drive up through the front foot.', 'The raised front foot allows a deeper stretch for the back hip.', 'Dumbbell Bulgarian split squat|Barbell reverse lunge|Dumbbell walking lunge', 1);
+X('Dumbbell step-up', 'lunge', 'Box and dumbbells', 'quads glutes', 'hams calves', 'Put one whole foot on a knee-high box.|Stand up without pushing off the bottom leg.|Lower for three seconds.', 'Lean slightly forward; keep the hips level.', 'Barbell step-up|Barbell reverse lunge|Dumbbell Bulgarian split squat|Leg press (single leg)');
+X('Front-foot-elevated split squat', 'lunge', 'Low plate and dumbbells', 'quads glutes', 'hipflex adductors', 'Front foot on a low plate, back foot behind you on the toes.|Sink straight down until the back knee nearly touches.|Drive up through the front foot.', 'The raised front foot allows a deeper stretch for the back hip.', 'Barbell split squat|Dumbbell Bulgarian split squat|Barbell reverse lunge|Dumbbell walking lunge', 1);
 /* heavy upper */
-X('Barbell bench press', 'pushH', 'Barbell and bench', 'chest triceps', 'delts', 'Lie with eyes under the bar, shoulder blades squeezed back and down.|Lower the bar to the lower chest with elbows about 45 degrees out.|Press up and slightly back.', 'Feet planted, glutes on the bench.|Use a spotter or safety arms for heavy sets.', 'Dumbbell bench press|Weighted push-up|Machine chest press');
+X('Barbell bench press', 'pushH', 'Barbell and bench', 'chest triceps', 'delts', 'Lie with eyes under the bar, shoulder blades squeezed back and down.|Lower the bar to the lower chest with elbows about 45 degrees out.|Press up and slightly back.', 'Feet planted, glutes on the bench.|Use a spotter or safety arms for heavy sets.', 'Dumbbell bench press|Incline barbell bench press|Weighted push-up|Machine chest press');
 X('Dumbbell bench press', 'pushH', 'Dumbbells and bench', 'chest triceps', 'delts', 'Lie back with the dumbbells over your chest.|Lower them beside the chest for a deep stretch.|Press up and slightly in.', 'Shoulder blades pinned back.|Control the bottom; no bouncing.', 'Barbell bench press|Weighted push-up|Machine chest press', 1);
-X('Incline dumbbell press', 'pushH', 'Dumbbells and incline bench', 'chest delts', 'triceps', 'Set the bench to about 30 degrees.|Lower the dumbbells to the upper chest for a deep stretch.|Press up over the collarbones.', 'Elbows about 45 degrees from the body.', 'Dumbbell bench press|Landmine press|Weighted push-up', 1);
+X('Incline dumbbell press', 'pushH', 'Dumbbells and incline bench', 'chest delts', 'triceps', 'Set the bench to about 30 degrees.|Lower the dumbbells to the upper chest for a deep stretch.|Press up over the collarbones.', 'Elbows about 45 degrees from the body.', 'Incline barbell bench press|Dumbbell bench press|Landmine press|Weighted push-up', 1);
+X('Incline barbell bench press', 'pushH', 'Barbell and incline bench', 'chest delts', 'triceps', 'Set the bench to about 30 degrees and lie with your eyes under the bar.|Lower the bar to the upper chest, just under the collarbones, elbows about 45 degrees out.|Press up over the shoulders.', 'Shoulder blades pinned back and down; feet planted.|Expect about 80% of your flat bench weight.|Use a spotter or safety arms for heavy sets.', 'Incline dumbbell press|Barbell bench press|Landmine press', 1);
+/* barbell and dumbbell versions of the main lifts, so either can be swapped in */
+X('Dumbbell squat', 'squat', 'Dumbbells', 'quads glutes', 'adductors', 'Hold a dumbbell at each side, feet shoulder-width.|Sit between your hips, chest tall.|Drive up through the whole foot.', 'Go as deep as you can keep the heels down.', 'Goblet squat|Back squat|Dumbbell front squat');
+X('Dumbbell front squat', 'squat', 'Dumbbells', 'quads glutes', 'abs adductors', 'Rest a dumbbell on each shoulder, elbows high.|Sit straight down, chest tall.|Stand up without the elbows dropping.', 'Upright torso, like a barbell front squat.', 'Front squat|Goblet squat|Dumbbell squat');
+X('Dumbbell deadlift', 'hinge', 'Dumbbells', 'hams glutes', 'lowback upperback', 'Dumbbells beside your feet.|Hinge, grip, brace, then push the floor away.|Stand tall and squeeze the glutes, lower under control.', 'Flat back the whole way.', 'Conventional deadlift|Trap-bar deadlift|Dumbbell Romanian deadlift');
+X('Dumbbell push press', 'pushV', 'Dumbbells', 'delts triceps', 'quads', 'Dumbbells at the shoulders.|Dip a few inches at the knees, then drive up and press overhead.|Lower to the shoulders under control.', 'Legs start it, arms finish it.', 'Push press|Seated dumbbell overhead press|Standing dumbbell overhead press');
+X('Standing dumbbell overhead press', 'pushV', 'Dumbbells', 'delts triceps', 'abs', 'Stand tall, dumbbells at the shoulders.|Press straight up, biceps by the ears.|Lower under control.', 'Squeeze the glutes and keep the ribs down; no leaning back.', 'Standing barbell overhead press|Seated dumbbell overhead press|Dumbbell Arnold press');
+X('Dumbbell bent-over row', 'pullH', 'Dumbbells', 'lats upperback', 'biceps rear-delts', 'Hinge to about 45 degrees with a dumbbell in each hand.|Row both elbows toward the hips.|Lower with control.', 'Flat back; no jerking.', 'Barbell bent-over row|One-arm dumbbell row|Chest-supported dumbbell row');
+X('Barbell step-up', 'lunge', 'Barbell and box', 'quads glutes', 'hams', 'Bar on the upper back, one foot on the box.|Drive through the front heel to stand tall on the box.|Step down slowly.', 'Use a box at or below knee height; go light.', 'Dumbbell step-up|Barbell reverse lunge|Barbell split squat');
+X('Barbell split squat', 'lunge', 'Barbell and rack', 'quads glutes', 'adductors hams', 'Bar on the upper back, long split stance.|Drop the back knee straight down.|Drive up through the front foot.', 'Torso tall, front knee over the toes.', 'Front-foot-elevated split squat|Dumbbell Bulgarian split squat|Barbell Bulgarian split squat');
+X('Barbell Bulgarian split squat', 'lunge', 'Barbell, rack and bench', 'quads glutes', 'hipflex adductors', 'Bar on the upper back, rear foot on a bench.|Drop straight down until the back hip flexor stretches.|Drive through the front heel.', 'Start lighter than the dumbbell version; balance is harder.', 'Dumbbell Bulgarian split squat|Barbell split squat');
+X('Barbell walking lunge', 'lunge', 'Barbell', 'quads glutes', 'hams adductors', 'Bar on the upper back.|Step long and drop the back knee toward the floor.|Push through the front foot into the next step.', 'Clear, flat space only.', 'Dumbbell walking lunge|Barbell reverse lunge');
+X('Barbell curl', 'curl', 'Barbell or EZ bar', 'biceps', 'forearms', 'Stand tall, hands shoulder-width.|Curl without swinging, elbows by your sides.|Lower slowly.', '2 s on the way down.', 'Dumbbell curl|Incline dumbbell curl|Hammer curl');
+X('Barbell skull crusher', 'triceps', 'EZ bar and bench', 'triceps', 'chest', 'Lie on a bench, bar over the shoulders.|Bend only the elbows to lower the bar toward the forehead.|Straighten the arms.', 'Elbows point to the ceiling throughout.', 'Dumbbell skull crusher|Overhead dumbbell triceps extension');
+X('Barbell overhead triceps extension', 'triceps', 'EZ bar', 'triceps', 'delts', 'Sit tall, bar overhead.|Lower it behind the head by bending the elbows.|Straighten the arms.', 'Ribs down; elbows stay narrow.', 'Overhead dumbbell triceps extension|Barbell skull crusher');
+X('Barbell pullover', 'pushH', 'EZ bar and bench', 'lats chest', 'triceps abs', 'Lie across or along a bench, bar over the chest with slightly bent arms.|Lower it behind the head for a long stretch.|Pull it back over the chest.', 'Ribs down; stop where the lower back starts to arch.', 'Dumbbell pullover');
 X('Weighted push-up', 'pushH', 'Plates or handles', 'chest triceps', 'delts abs', 'Hands on plates or handles so the chest can sink below the hands.|Lower in one straight line.|Push the floor away.', 'Add a plate on your back or a band when 10 reps is easy.|Squeeze glutes so the hips do not sag.', 'Dumbbell bench press|Push-up|Machine chest press', 1);
-X('Standing barbell overhead press', 'pushV', 'Barbell', 'delts triceps', 'traps abs upperback', 'Bar on the front of the shoulders, grip just outside them.|Squeeze glutes, ribs down, and press straight up.|Move your head "through the window" at the top.', 'Do not lean back; if you have to, the weight is too heavy.', 'Seated dumbbell overhead press|Landmine press|Push press');
+X('Standing barbell overhead press', 'pushV', 'Barbell', 'delts triceps', 'traps abs upperback', 'Bar on the front of the shoulders, grip just outside them.|Squeeze glutes, ribs down, and press straight up.|Move your head "through the window" at the top.', 'Do not lean back; if you have to, the weight is too heavy.', 'Standing dumbbell overhead press|Seated dumbbell overhead press|Landmine press|Push press');
 X('Seated dumbbell overhead press', 'pushV', 'Dumbbells and bench', 'delts triceps', 'traps', 'Sit tall with dumbbells at ear height.|Press straight up until the arms are straight.|Lower slowly to ear height.', 'Ribs down, back against the pad.', 'Standing barbell overhead press|Dumbbell Arnold press|Landmine press', 1);
-X('Push press', 'pushV', 'Barbell', 'delts triceps', 'quads glutes abs', 'Bar on the front of the shoulders.|Dip a few inches at the knees and drive up hard.|Use the leg drive to punch the bar overhead; lower under control.', 'The dip is short and straight down.', 'Standing barbell overhead press|Seated dumbbell overhead press|Landmine press');
+X('Push press', 'pushV', 'Barbell', 'delts triceps', 'quads glutes abs', 'Bar on the front of the shoulders.|Dip a few inches at the knees and drive up hard.|Use the leg drive to punch the bar overhead; lower under control.', 'The dip is short and straight down.', 'Dumbbell push press|Standing barbell overhead press|Seated dumbbell overhead press|Landmine press');
 X('Landmine press', 'pushV', 'Barbell in a corner or landmine', 'delts chest', 'triceps abs', 'Half-kneel holding the end of the bar at your shoulder.|Press up and forward, reaching long at the top.|Lower slowly.', 'Friendly on shoulders that dislike straight overhead pressing.', 'Seated dumbbell overhead press|Incline dumbbell press|Dumbbell Arnold press');
 X('Dumbbell Arnold press', 'pushV', 'Dumbbells', 'delts', 'triceps traps', 'Start with palms facing you at chin height.|Rotate the palms forward as you press overhead.|Reverse on the way down.', 'Smooth rotation; lighter than a normal press.', 'Seated dumbbell overhead press|Standing barbell overhead press|Landmine press', 1);
 X('One-arm dumbbell row', 'pullH', 'Dumbbell and bench', 'lats upperback', 'biceps rdelts forearms', 'One hand and knee on a bench, back flat.|Let the dumbbell hang and the shoulder blade reach forward.|Pull the elbow to the hip and pause.', 'No twisting to cheat the weight up.', 'Chest-supported dumbbell row|Seated cable row|Inverted row', 1);
 X('Chest-supported dumbbell row', 'pullH', 'Dumbbells and incline bench', 'upperback lats', 'biceps rdelts', 'Lie chest-down on an incline bench.|Reach long at the bottom.|Pull the elbows back and pause.', 'The bench stops you cheating: keep the chest on it.', 'One-arm dumbbell row|Seated cable row|Barbell bent-over row', 1);
 X('Seated cable row', 'pullH', 'Cable machine', 'lats upperback', 'biceps rdelts', 'Sit tall with a slight knee bend.|Reach forward and let the lats stretch.|Pull to the lower ribs without leaning back.', 'Pause for a second with the shoulder blades squeezed.', 'Chest-supported dumbbell row|One-arm dumbbell row|Inverted row', 1);
-X('Barbell bent-over row', 'pullH', 'Barbell', 'lats upperback', 'lowback biceps hams', 'Hinge to about 45 degrees with a flat back.|Pull the bar to the belly button.|Lower under control.', 'Torso stays still; if it bounces, go lighter.', 'Chest-supported dumbbell row|One-arm dumbbell row|Seated cable row');
+X('Barbell bent-over row', 'pullH', 'Barbell', 'lats upperback', 'lowback biceps hams', 'Hinge to about 45 degrees with a flat back.|Pull the bar to the belly button.|Lower under control.', 'Torso stays still; if it bounces, go lighter.', 'Dumbbell bent-over row|Chest-supported dumbbell row|One-arm dumbbell row|Seated cable row');
 X('Inverted row', 'pullH', 'Bar in a rack or rings', 'upperback lats', 'biceps abs', 'Hang under a bar with the body in one line.|Pull the chest to the bar.|Lower to straight arms.', 'Walk the feet forward or raise them to make it harder.', 'Seated cable row|One-arm dumbbell row|Chest-supported dumbbell row');
 X('Pull-up', 'pullV', 'Pull-up bar', 'lats', 'biceps upperback forearms abs', 'Hang from the bar with palms away, arms straight.|Pull the elbows down to your ribs until the chin clears the bar.|Lower all the way to a dead hang.', 'Use a band or the assisted machine if you cannot get 5 reps.|No kicking.', 'Lat pulldown|Chin-up|Neutral-grip lat pulldown', 1);
 X('Chin-up', 'pullV', 'Pull-up bar', 'lats biceps', 'upperback forearms', 'Hang with palms facing you.|Pull the chest to the bar.|Lower to a full hang.', 'Easier on the elbows than it looks if you keep the shoulders down.', 'Lat pulldown|Pull-up|Neutral-grip lat pulldown', 1);
@@ -8271,8 +8326,8 @@ X('Neutral-grip lat pulldown', 'pullV', 'Cable machine', 'lats', 'biceps upperba
 /* finishers */
 X('Dumbbell Romanian deadlift', 'hinge', 'Dumbbells', 'hams glutes', 'lowback forearms', 'Stand tall with dumbbells on the thighs.|Push the hips back with soft knees, lowering for three seconds.|Feel the hamstrings stretch, then stand.', 'Back flat; the weights stay close to the legs.', 'Barbell Romanian deadlift|Dumbbell single-leg Romanian deadlift|Back extension', 1);
 X('Dumbbell single-leg Romanian deadlift', 'hinge', 'Dumbbell', 'hams glutes', 'lowback calves abs', 'Stand on one leg with a soft knee.|Hinge forward, reaching the other leg long behind you.|Stop when the hamstring is stretched, then stand tall.', 'Hips stay square to the floor.|Touch a wall for balance if you need it.', 'Dumbbell Romanian deadlift|Single-leg hip thrust|Back extension', 1);
-X('Dumbbell Bulgarian split squat', 'lunge', 'Bench and dumbbells', 'quads glutes', 'hipflex adductors hams', 'Rear foot on a bench behind you.|Drop straight down until the back hip stretches.|Drive through the front heel.', 'Front foot far enough forward that the heel stays down.', 'Front-foot-elevated split squat|Barbell reverse lunge|Dumbbell walking lunge', 1);
-X('Dumbbell walking lunge', 'lunge', 'Dumbbells', 'quads glutes', 'hams adductors', 'Take a long step and lower the back knee to just above the floor.|Push through the front foot and step into the next lunge.', 'Tall torso; front knee over the middle toes.', 'Barbell reverse lunge|Dumbbell Bulgarian split squat|Dumbbell step-up', 1);
+X('Dumbbell Bulgarian split squat', 'lunge', 'Bench and dumbbells', 'quads glutes', 'hipflex adductors hams', 'Rear foot on a bench behind you.|Drop straight down until the back hip stretches.|Drive through the front heel.', 'Front foot far enough forward that the heel stays down.', 'Barbell Bulgarian split squat|Front-foot-elevated split squat|Barbell reverse lunge|Dumbbell walking lunge', 1);
+X('Dumbbell walking lunge', 'lunge', 'Dumbbells', 'quads glutes', 'hams adductors', 'Take a long step and lower the back knee to just above the floor.|Push through the front foot and step into the next lunge.', 'Tall torso; front knee over the middle toes.', 'Barbell walking lunge|Barbell reverse lunge|Dumbbell Bulgarian split squat|Dumbbell step-up', 1);
 X('Cossack squat', 'lunge', 'Light dumbbell or plate', 'adductors glutes', 'quads hams', 'Stand wide holding a light weight in front of you.|Sit deep over one heel with the other leg straight, toes up.|Push across to the other side.', 'Go only as deep as the heel stays down.', 'Lateral lunge|Copenhagen plank|Deep squat pry', 1);
 X('Nordic hamstring curl', 'hinge', 'Something to anchor the ankles', 'hams', 'glutes calves', 'Kneel with the ankles anchored.|Keeping hips straight, lower your body toward the floor as slowly as you can.|Catch yourself and push back up with your hands.', 'One of the best-studied exercises for preventing hamstring strains.|Start with just the lowering.', 'Stability-ball hamstring curl|Dumbbell Romanian deadlift|Seated leg curl', 1);
 X('Copenhagen plank', 'core', 'Bench', 'adductors', 'obliques abs', 'Side plank with the top leg on a bench.|Lift the hips and the bottom leg.|Hold.', 'Bend the top knee on the bench to make it easier.', 'Cossack squat|Side plank|Lateral lunge');
@@ -8289,8 +8344,8 @@ X('Pallof press', 'core', 'Cable or band', 'obliques abs', 'glutes', 'Stand side
 X('Dead bug', 'core', 'None', 'abs', 'hipflex obliques', 'Lie on your back, arms up, knees over hips.|Lower the opposite arm and leg toward the floor.|Return and switch.', 'The lower back stays glued to the floor.', 'Hollow hold|Pallof press|Plank');
 X('Side plank', 'core', 'None', 'obliques', 'glutes abs delts', 'Lie on your side, elbow under the shoulder.|Lift the hips into a straight line.|Hold.', 'Hips forward; do not fold at the waist.', 'Copenhagen plank|Pallof press|Suitcase carry');
 X('Suitcase carry', 'carry', 'One heavy dumbbell', 'obliques forearms', 'traps abs glutes', 'Hold one heavy dumbbell at your side.|Walk tall without leaning.|Switch hands.', 'Go heavy: it should be hard to stay upright.', 'Pallof press|Side plank|Farmer carry');
-X('Dumbbell pullover', 'pushH', 'Dumbbell and bench', 'lats chest', 'triceps abs', 'Lie across or along a bench holding one dumbbell over your chest.|Lower it behind your head with slightly bent elbows.|Pull it back over the chest.', 'Ribs down; feel the stretch in the lats.', 'Straight-arm cable pulldown|Lat pulldown', 1);
-X('Incline dumbbell curl', 'curl', 'Dumbbells and incline bench', 'biceps', 'forearms', 'Lie back on an incline so the arms hang behind you.|Curl without letting the elbows drift forward.|Lower to a full stretch.', 'Lighter than a standing curl.', 'Dumbbell curl|Cable curl|Chin-up', 1);
+X('Dumbbell pullover', 'pushH', 'Dumbbell and bench', 'lats chest', 'triceps abs', 'Lie across or along a bench holding one dumbbell over your chest.|Lower it behind your head with slightly bent elbows.|Pull it back over the chest.', 'Ribs down; feel the stretch in the lats.', 'Barbell pullover|Straight-arm cable pulldown|Lat pulldown', 1);
+X('Incline dumbbell curl', 'curl', 'Dumbbells and incline bench', 'biceps', 'forearms', 'Lie back on an incline so the arms hang behind you.|Curl without letting the elbows drift forward.|Lower to a full stretch.', 'Lighter than a standing curl.', 'Barbell curl|Dumbbell curl|Cable curl|Chin-up', 1);
 X('Dumbbell jump squat', 'jump', 'Light dumbbells', 'quads glutes', 'calves', 'Hold light dumbbells at your sides.|Dip and jump.|Land softly.', 'Very light weights only.', 'Squat jump|Box jump');
 X('Goblet squat', 'squat', 'Dumbbell or kettlebell', 'quads glutes', 'abs adductors upperback', 'Hold a dumbbell against your chest.|Sit down between the hips, elbows inside the knees.|Stand tall.', 'The best squat to learn with.', 'Back squat|Front squat|Leg press', 1);
 X('Leg press', 'squat', 'Leg press machine', 'quads glutes', 'adductors hams', 'Feet shoulder width on the platform.|Lower until the knees are at about 90 degrees.|Press without locking the knees hard.', 'Keep the lower back on the pad.', 'Goblet squat|Back squat|Dumbbell Bulgarian split squat');
@@ -8558,6 +8613,8 @@ rateCard = function () {
 };
 ACTIONS['rate-skip'] = function (a) { Store.edit('logs', a.date, function (S) { var r = S.logs[a.date] && S.logs[a.date][a.slot]; if (r) r.noAsk = 1; }); };
 
+/* exercise swaps for a date: your standing swaps plus any for that day only (st.daySubs[date] = {from: to}) */
+function subsOn(d) { return Object.assign({}, st().subs || {}, ((st().daySubs || {})[d]) || {}); }
 /* ================= Features 5: lift bubbles -> preview -> sectioned workout -> summary; fresh-plan reset ================= */
 
 Object.assign(TITLES, { lift: 'Workout preview', wksummary: 'Workout summary' });
@@ -8605,13 +8662,13 @@ partDetail = function (x, date, w, zz, l, idx) {
 /* ---------- preview ---------- */
 function liftPartOn(date, key) {
   var d = dayOf(date), p = d ? d.parts.filter(function (x) { return x.type === 'strength' && (!key || x.key === key); })[0] : null;
-  if (!p && key && E.LIFT[key]) { var w = App.plan && E.weekOf(App.plan, date); p = { type: 'strength', key: key, v: E.LIFT_VARS[key] ? E.liftVar(w ? w.n : 1) : 0, lp: (App.week && App.week.days.map(function (dd) { return dd.parts.filter(function (x) { return x.type === 'strength'; })[0]; }).filter(Boolean)[0] || { lp: 0 }).lp, title: (key.length === 1 ? 'Strength ' + key + ': ' : '') + E.LIFT[key].name }; }
+  if (!p && key && E.LIFT[key]) { var w = App.plan && E.weekOf(App.plan, date); p = { type: 'strength', key: key, v: E.liftV(key, w ? w.n : 1), lp: (App.week && App.week.days.map(function (dd) { return dd.parts.filter(function (x) { return x.type === 'strength'; })[0]; }).filter(Boolean)[0] || { lp: 0 }).lp, title: (key.length === 1 ? 'Strength ' + key + ': ' : '') + E.LIFT[key].name }; }
   return p;
 }
 VIEWS.lift = function () {
   var date = App.args[0] || App.today, p = liftPartOn(date, App.args[1]);
   if (!p) return '<div class="card">No lift planned that day. <a href="#/strength">Pick a session</a></div>';
-  var m = liftModOf(p), lp = p.lp, subs = st().subs || {}, l = logOf(date).lift, has = l && l.ex && Object.keys(l.ex).length, draft = wkLoad(date);
+  var m = liftModOf(p), lp = p.lp, subs = subsOn(date), l = logOf(date).lift, has = l && l.ex && Object.keys(l.ex).length, draft = wkLoad(date);
   var adv = date === App.today && App.rd ? E.liftAdvice(Object.assign({ _date: date }, p), App.rd, E.weekOf(App.plan, date)) : null;
   if (adv) lp = adv.lp;
   var total = m.blocks.reduce(function (a, b) { return a + b.min; }, 0);
@@ -8638,7 +8695,7 @@ function buildWorkout(date, key) {
   var adv = date === App.today && p && App.rd ? E.liftAdvice(Object.assign({ _date: date }, p), App.rd, E.weekOf(App.plan, date)) : null;
   var lp = adv ? adv.lp : p ? p.lp : (l && l.lp) || 0;
   var wkOf = App.plan ? E.weekOf(App.plan, date) : null;
-  var v = p && p.key === key && p.v != null ? p.v : E.liftVar(wkOf ? wkOf.n : 1);
+  var v = p && p.key === key && p.v != null ? p.v : E.liftV(key, wkOf ? wkOf.n : 1);
   var mix = p && p.key === key ? p.mix || null : (l && l.mix) || null;
   var wk = { ver: 2, date: date, key: key, v: v, mix: mix, lp: lp, start: Date.now(), sec: 0, ex: [], secs: [], rpe: (l && l.rpe) || null, note: (l && l.note) || '', edit: !!(l && l.ex && Object.keys(l.ex).length) };
   if (wk.edit) {
@@ -8646,7 +8703,7 @@ function buildWorkout(date, key) {
     Object.keys(l.ex).forEach(function (n) { var mod = findEx(n), ss = setsOf(l.ex[n]), w = ss.some(function (s) { return +s.w > 0; }) || needsWeight(n); wk.ex.push({ n: n, sec: 0, kind: w ? 'wt' : 'bw', rx: mod ? mod.rx[lp] : '', rest: mod ? restSec(mod.rest[lp]) : 90, cue: mod ? mod.cue : '', sets: ss.map(function (s) { return { w: s.w || '', r: s.r || '', done: true }; }) }); });
     return wk;
   }
-  var m = E.liftMod(key, v, mix), subs = st().subs || {};
+  var m = E.liftMod(key, v, mix), subs = subsOn(date);
   m.blocks.forEach(function (b, bi) {
     var wu = b.ex.every(function (x) { return x.wu; });
     wk.secs.push({ t: wu && bi === 0 ? 'Warm-up' : b.t, sub: wu && bi === 0 ? b.t : '', min: b.min });
@@ -9790,7 +9847,7 @@ function autoLiftLogs() {
     var day = dayOf(d), part = day && day.parts.filter(function (p) { return p.type === 'strength'; })[0]; if (!part) return;
     var act = (e.sets || []).filter(function (s) { return s.type === 'ACTIVE' && s.reps; }); if (!act.length) return;
     var known = act.filter(function (s) { return s.cat && s.cat !== 'UNKNOWN'; }).length; if (known / act.length < 0.6) return;
-    var m = E.liftMod(part.key, part.v, part.mix), subs = st().subs || {}, plan = [];
+    var m = E.liftMod(part.key, part.v, part.mix), subs = subsOn(d), plan = [];
     m.blocks.forEach(function (b) { if (/stretch|mobility|warm/i.test(b.t)) return; b.ex.forEach(function (x2) { if (!x2.wu) plan.push(subs[x2.n] || x2.n); }); });
     var groups = []; act.forEach(function (s) { var g = groups[groups.length - 1]; if (g && g.cat === s.cat) g.sets.push(s); else groups.push({ cat: s.cat, sets: [s] }); });
     var used = {}, ex = {};

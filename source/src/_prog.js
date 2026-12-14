@@ -29,7 +29,7 @@ var SP_POOL = {
     pe('Glute bridge', 'bw', '', 'Squeeze at the top for 2 s, ribs down.', 1), pe('Single-leg glute bridge', 'bw', '', 'One knee hugged in, drive through the working heel.', 2), pe('Single-leg hip thrust', 'bw', '', 'Shoulders on a bench or couch, full range, 1 s squeeze.', 3)],
   lunge: [pe('Dumbbell Bulgarian split squat', 'db', 'knees', 'Rear foot up, lean slightly forward for more glute.'), pe('Dumbbell walking lunge', 'db', 'knees', 'Long steps, back knee kisses the floor.'), pe('Dumbbell step-up', 'db', '', 'Whole foot on the box, drive through the heel, slow down.'), pe('Dumbbell reverse lunge', 'db', '', 'Step back long, front shin vertical.'), pe('Reverse lunge', 'bw', '', 'Step back, tall torso, push through the front heel.'), pe('Step-up', 'bw', '', 'Use a sturdy step or bench, lower slowly.')],
   hpush: [pe('Barbell bench press', 'gym', 'shoulders', 'Shoulder blades pinned, bar to the lower chest.'), pe('Dumbbell bench press', 'db', '', 'Press up and slightly in, 2 s lowering.'), pe('Incline dumbbell press', 'db', '', 'Bench at 30°, elbows about 45° from the body.'), pe('Machine chest press', 'gym', '', 'Handles at mid-chest, press without shrugging.'), pe('Band chest press', 'band', '', 'Band behind the back, press forward and together.'),
-    pe('Incline push-up', 'bw', '', 'Hands on a bench, body in one line.', 1), pe('Push-up', 'bw', '', 'Body in one line, chest to a fist height off the floor.', 2), pe('Diamond push-up', 'bw', '', 'Hands together under the chest, elbows close.', 3), pe('Archer push-up', 'bw', 'shoulders', 'Shift over one arm while the other stays straight.', 4)],
+    pe('Incline push-up', 'bw', '', 'Hands on a bench, body in one line.', 1), pe('Push-up', 'bw', '', 'Body in one line, chest to a fist height off the floor.', 2), pe('Diamond push-up', 'bw', '', 'Hands together under the chest, elbows close.', 3), pe('Archer push-up', 'bw', 'shoulders', 'Shift over one arm while the other stays straight.', 4), pe('Incline barbell bench press', 'gym', 'shoulders', 'Bench at 30°, bar to the upper chest, elbows about 45° from the body.')],
   vpush: [pe('Seated dumbbell overhead press', 'db', 'shoulders', 'Ribs down, press straight up.'), pe('Standing barbell overhead press', 'gym', 'shoulders back', 'Squeeze the glutes, bar travels in a straight line.'), pe('Landmine press', 'gym', '', 'Press up and forward along the bar\'s arc.'), pe('Dumbbell Arnold press', 'db', 'shoulders', 'Rotate the palms out as you press.'), pe('Half-kneeling band press', 'band', '', 'Tall half-kneel, press the band overhead.'),
     pe('Pike push-up', 'bw', 'shoulders', 'Hips high, lower the head between the hands.', 1), pe('Elevated pike push-up', 'bw', 'shoulders', 'Feet on a bench, more weight over the hands.', 2)],
   hpull: [pe('Seated cable row', 'gym', '', 'Chest tall, pull the elbows past the ribs, pause.'), pe('Chest-supported dumbbell row', 'db', '', 'Chest on an incline bench, elbows to the hips.'), pe('One-arm dumbbell row', 'db', '', 'Knee and hand on the bench, row to the hip.'), pe('Barbell bent-over row', 'gym', 'back', 'Hinge to 45°, row to the belly button.'), pe('Band row', 'band', '', 'Anchor the band, squeeze the shoulder blades.'),
@@ -286,9 +286,15 @@ function loadFor(e1, reps, rir, step) { step = step || 5; if (!(e1 > 0)) return 
    and add reps (Plotkin 2022: both work). When last time didn't follow the prescription (a pyramid, a heavy single,
    different reps), the weight comes from the estimated max and the prescribed effort, never from the heaviest weight
    touched. */
-function liftNext(n, rx, h, lp, lastRpe, onDate) {
+function liftNext(n, rx, h, lp, lastRpe, onDate, rel) {
   var m = /(\d+)\s*[×x]\s*(\d+)/.exec(String(rx || '')), need = m ? +m[1] : 3, reps = m ? +m[2] : 8;
   var out = { kind: 'start', w: null, need: need, reps: reps };
+  if ((!h || !h.length) && rel && rel.h && rel.h.length) {
+    var rl = rel.h[rel.h.length - 1], rtop = rl.sets.reduce(function (a, x) { return Math.max(a, +x.w || 0); }, 0), rs = rtop < 40 && !PN_DB.test(n) ? 2.5 : 5;
+    var re1 = bestE1(rl.sets, rel.rpe >= 8 ? 0 : 1) * rel.f;
+    if (re1 > 0) { out.kind = 'rel'; out.rel = rel.n; out.e1 = re1; out.w = loadFor(re1, reps, rirOf(rx), rs); }
+    return out;
+  }
   if (!h || !h.length) return out;
   var last = h[h.length - 1], topW = last.sets.reduce(function (a, x) { return Math.max(a, +x.w || 0); }, 0);
   out.last = last; out.topW = topW; if (!topW) { out.kind = 'bw'; return out; }
@@ -441,3 +447,27 @@ liftMod = function (key, v, mix) {
   });
   return ch ? Object.assign({}, m, { blocks: blocks }) : m;
 };
+
+/* ---- flat and incline bench alternate week to week (v >= 3 marks the incline weeks) ----
+   Every bench press in a session swaps with its incline (or flat) partner on the same equipment, so each week trains
+   one and the next week the other. Supersets and goal notes carry over. */
+var BENCH_FLIP = { 'Barbell bench press': 'Incline barbell bench press', 'Incline barbell bench press': 'Barbell bench press', 'Dumbbell bench press': 'Incline dumbbell press', 'Incline dumbbell press': 'Dumbbell bench press' };
+var INCLINE_CUE = { 'Incline barbell bench press': 'Bench at about 30°, shoulder blades pinned, lower the bar to the upper chest just under the collarbones, elbows about 45° from the body.', 'Incline dumbbell press': 'Bench at about 30°, let the dumbbells sink for a deep chest stretch, elbows about 45° from the body.', 'Barbell bench press': 'Shoulder blades pinned back and down, feet planted, bar to the lower chest.', 'Dumbbell bench press': 'Deep stretch at the bottom, press up and slightly in.' };
+var _liftMod1 = liftMod;
+liftMod = function (key, v, mix) {
+  var m = _liftMod1(key, v, mix); if (!m || !m.blocks || Math.floor((v || 0) / 3) % 2 !== 1) return m;
+  var ch = false;
+  var blocks = m.blocks.map(function (b) {
+    var ex = b.ex.map(function (x) {
+      var to = !x.wu && BENCH_FLIP[x.n]; if (!to) return x; ch = true;
+      var keep = (/Superset: [^.]*\.[^.]*\./.exec(x.cue || '') || [''])[0], goal = /^Your goal lift\./.test(x.cue || ''), alone = /Lifting alone: [^]*$/.exec(x.cue || '');
+      var cue = (goal ? (/incline/i.test(to) ? 'Incline week: builds the upper chest and shoulders behind your bench goal. ' : 'Your goal lift. ') : '') + INCLINE_CUE[to] + (keep ? ' ' + keep : '') + (alone ? ' ' + alone[0] : '');
+      return Object.assign({}, x, { n: to, cue: cue, flip: x.n });
+    });
+    return Object.assign({}, b, { ex: ex });
+  });
+  return ch ? Object.assign({}, m, { blocks: blocks }) : m;
+};
+/* a lift you haven't logged yet can start from a close relative you have: incline presses run about 80% of the flat lift */
+var LIFT_REL = { 'Incline barbell bench press': ['Barbell bench press', 0.8], 'Incline dumbbell press': ['Dumbbell bench press', 0.8] };
+

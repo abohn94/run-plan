@@ -111,10 +111,16 @@ function setsVolume(ss) { return ss.reduce(function (t, x) { return t + (+x.w ||
 function wkVolume(w) { var v = 0; (w || App.wk || { ex: [] }).ex.forEach(function (x) { v += setsVolume(x.sets.filter(function (s) { return s.done; })); }); return v; }
 function lbs(v) { return Math.round(v).toLocaleString() + ' lb'; }
 function round5(x, inc) { inc = inc || 5; return Math.round(x / inc) * inc; }
+/* a lift not logged yet can start from a close relative you have logged (incline from flat bench) */
+function relOf(n, date) { var r = E.LIFT_REL && E.LIFT_REL[n]; if (!r) return null; var h = liftHistory(r[0], date); if (!h.length) return null; var l = ((st().logs || {})[h[h.length - 1].date] || {}).lift; return { n: r[0], f: r[1], h: h, rpe: l && l.rpe }; }
 function overload(n, rx, date, lp) {
   var h = liftHistory(n, date), tg = rxParse(rx), inc = DBELL.test(n) ? 5 : LOWER.test(n) ? 10 : 5;
   var out = { text: '', w: null, r: tg.reps, plateau: null, kind: 'start' };
-  if (!h.length) { out.text = 'First time logging this. Pick a weight you could lift for about ' + (tg.reps + 3) + ' reps, so the last rep of each set feels like a 7 out of 10.'; return out; }
+  if (!h.length) {
+    var rc = E.liftNext(n, rx, h, lp, null, date, relOf(n, date));
+    if (rc.kind === 'rel' && rc.w) { out.kind = 'calc'; out.w = rc.w; out.text = 'First time logging this. From your ' + rc.rel.toLowerCase() + ' (estimated max about ' + Math.round(rc.e1 / 0.8 / 5) * 5 + ' lb), incline usually runs about 80% of flat, so start at ' + rc.w + ' lb for ' + tg.sets + '×' + tg.reps + '. If the first set moves easily, add 5–10 lb.'; return out; }
+    out.text = 'First time logging this. Pick a weight you could lift for about ' + (tg.reps + 3) + ' reps, so the last rep of each set feels like a 7 out of 10.'; return out;
+  }
   var last = h[h.length - 1], topW = last.sets.reduce(function (m, s) { return Math.max(m, +s.w || 0); }, 0);
   var lastRpe = ((st().logs || {})[last.date] || {}).lift; lastRpe = lastRpe && lastRpe.rpe;
   if (!topW) {
@@ -122,7 +128,7 @@ function overload(n, rx, date, lp) {
     out.kind = 'bw'; out.text = allR ? 'Bodyweight: you hit ' + last.sets.map(function (s) { return s.r; }).join(', ') + ' reps. Add 1–2 reps per set, or hold a light dumbbell.' : 'Bodyweight: match or beat last time (' + last.sets.map(function (s) { return s.r; }).join(', ') + ' reps).';
     return out;
   }
-  var c = E.liftNext(n, rx, h, lp, lastRpe, date), W = c.W, need = c.need, step = c.step, best = c.best, rir = c.rir;
+  var c = E.liftNext(n, rx, h, lp, lastRpe, date, relOf(n, date)), W = c.W, need = c.need, step = c.step, best = c.best, rir = c.rir;
   out.kind = c.kind; out.w = c.w; inc = c.inc;
   var calcText = function (w) { return 'Last time your best set was ' + best.w + ' × ' + best.r + ', which puts your max around ' + Math.round(c.e1 / 5) * 5 + ' lb. For ' + need + '×' + tg.reps + (rir ? ' with about ' + rir + ' rep' + (rir > 1 ? 's' : '') + ' left in the tank' : '') + ', use ' + w + ' lb' + (DBELL.test(n) ? ' per hand' : '') + ' for every set. If the first set moves easily, add ' + step + ' lb; if the last reps grind, drop ' + step + '.'; };
   var reps = function () { return c.work.map(function (s) { return s.r; }).join(', '); };

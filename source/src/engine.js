@@ -1052,8 +1052,11 @@ function mkQuality(w, sess, q, zz) {
 function easyPart(title, mi, type, zz, note) {
   return { type: type, role: type, title: title, mi: mi, steps: [run(mi, type === 'recovery' ? 'REC' : 'E')], note: note || (type === 'recovery' ? 'Slower than you think. This run helps you absorb yesterday\'s work.' : 'Conversational effort. You should be able to speak in full sentences.') };
 }
+/* the session version for a plan week: the 4-week rotation (0-2), plus 3 on odd weeks, when every bench press flips
+   between flat and incline so both get trained (see benchFlip) */
+function liftV(key, n) { return (LIFT_VARS[key] ? liftVar(n) : 0) + ((n || 1) % 2 === 1 ? 3 : 0); }
 function liftPart(key, lp, w, note) {
-  var v = LIFT_VARS[key] ? liftVar(w && w.n) : 0, mod = liftMod(key, v);
+  var v = liftV(key, w && w.n), mod = liftMod(key, v);
   var min = mod.blocks.reduce(function (a, b) { return a + b.min; }, 0);
   return { type: 'strength', role: 'lift', key: key, v: v, lp: lp, title: (key === 'UB' || key === 'HT' || key === 'ACT') ? mod.name : 'Strength ' + key + ': ' + mod.name, min: min, note: note || mod.focus };
 }
@@ -2624,7 +2627,7 @@ var api = {
   analyze: analyze, compliance: compliance, weekIntensity: weekIntensity, partKey: partKey, sessionAlternatives: sessionAlternatives, missedThisWeek: missedThisWeek, restDayOffer: restDayOffer, loadFocus: loadFocus, setWeekStart: setWeekStart, rotateProfile: rotateProfile, DOW_ABS: DOW_ABS, DOW_LONG_ABS: DOW_LONG_ABS, fitnessReadings: fitnessReadings, latestReading: latestReading, ltSpeedToPace: ltSpeedToPace, matchGarmin: matchGarmin, readiness: readiness, recommend: recommend, nutrition: nutrition, liftAdvice: liftAdvice,
   weekOf: weekOf, dayAt: dayAt, LADDER: LADDER, partOn: partOn, zonesFor: zonesFor, describe: describe, structure: structure, estMinutes: estMinutes, stepMiles: stepMiles,
   fitItems: fitItems, workoutFile: workoutFile, workoutFit: workoutFit, zipFiles: zipFiles, fitCrc: fitCrc, flattenSteps: flattenSteps,
-  loadMiles: loadMiles, vdotFromThreshold: vdotFromThreshold, vdotFromVo2: vdotFromVo2, hrZones: hrZones, hrAnchors: hrAnchors, lthrCheck: lthrCheck, rirOf: rirOf, e1rmSet: e1rmSet, bestE1: bestE1, loadFor: loadFor, liftNext: liftNext, effortGap: effortGap, gradeFactor: gradeFactor, weekTarget: weekTarget, hrZoneSet: hrZoneSet, checkinFor: checkinFor, maxHrSeen: maxHrSeen, weekStatuses: weekStatuses, liftRotation: liftRotation
+  loadMiles: loadMiles, vdotFromThreshold: vdotFromThreshold, vdotFromVo2: vdotFromVo2, hrZones: hrZones, hrAnchors: hrAnchors, lthrCheck: lthrCheck, rirOf: rirOf, e1rmSet: e1rmSet, bestE1: bestE1, loadFor: loadFor, liftNext: liftNext, liftV: liftV, LIFT_REL: LIFT_REL, effortGap: effortGap, gradeFactor: gradeFactor, weekTarget: weekTarget, hrZoneSet: hrZoneSet, checkinFor: checkinFor, maxHrSeen: maxHrSeen, weekStatuses: weekStatuses, liftRotation: liftRotation
 };
 /* Calendar shifts go through a review: st.calAck holds what you accepted per date ("day" / "eve" / "night",
    "none" for no shift, or "x:<type>" for a shift you chose not to plan around). With prefs.calAuto the

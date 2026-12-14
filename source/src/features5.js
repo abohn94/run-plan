@@ -1,3 +1,5 @@
+/* exercise swaps for a date: your standing swaps plus any for that day only (st.daySubs[date] = {from: to}) */
+function subsOn(d) { return Object.assign({}, st().subs || {}, ((st().daySubs || {})[d]) || {}); }
 /* ================= Features 5: lift bubbles -> preview -> sectioned workout -> summary; fresh-plan reset ================= */
 
 Object.assign(TITLES, { lift: 'Workout preview', wksummary: 'Workout summary' });
@@ -45,13 +47,13 @@ partDetail = function (x, date, w, zz, l, idx) {
 /* ---------- preview ---------- */
 function liftPartOn(date, key) {
   var d = dayOf(date), p = d ? d.parts.filter(function (x) { return x.type === 'strength' && (!key || x.key === key); })[0] : null;
-  if (!p && key && E.LIFT[key]) { var w = App.plan && E.weekOf(App.plan, date); p = { type: 'strength', key: key, v: E.LIFT_VARS[key] ? E.liftVar(w ? w.n : 1) : 0, lp: (App.week && App.week.days.map(function (dd) { return dd.parts.filter(function (x) { return x.type === 'strength'; })[0]; }).filter(Boolean)[0] || { lp: 0 }).lp, title: (key.length === 1 ? 'Strength ' + key + ': ' : '') + E.LIFT[key].name }; }
+  if (!p && key && E.LIFT[key]) { var w = App.plan && E.weekOf(App.plan, date); p = { type: 'strength', key: key, v: E.liftV(key, w ? w.n : 1), lp: (App.week && App.week.days.map(function (dd) { return dd.parts.filter(function (x) { return x.type === 'strength'; })[0]; }).filter(Boolean)[0] || { lp: 0 }).lp, title: (key.length === 1 ? 'Strength ' + key + ': ' : '') + E.LIFT[key].name }; }
   return p;
 }
 VIEWS.lift = function () {
   var date = App.args[0] || App.today, p = liftPartOn(date, App.args[1]);
   if (!p) return '<div class="card">No lift planned that day. <a href="#/strength">Pick a session</a></div>';
-  var m = liftModOf(p), lp = p.lp, subs = st().subs || {}, l = logOf(date).lift, has = l && l.ex && Object.keys(l.ex).length, draft = wkLoad(date);
+  var m = liftModOf(p), lp = p.lp, subs = subsOn(date), l = logOf(date).lift, has = l && l.ex && Object.keys(l.ex).length, draft = wkLoad(date);
   var adv = date === App.today && App.rd ? E.liftAdvice(Object.assign({ _date: date }, p), App.rd, E.weekOf(App.plan, date)) : null;
   if (adv) lp = adv.lp;
   var total = m.blocks.reduce(function (a, b) { return a + b.min; }, 0);
@@ -78,7 +80,7 @@ function buildWorkout(date, key) {
   var adv = date === App.today && p && App.rd ? E.liftAdvice(Object.assign({ _date: date }, p), App.rd, E.weekOf(App.plan, date)) : null;
   var lp = adv ? adv.lp : p ? p.lp : (l && l.lp) || 0;
   var wkOf = App.plan ? E.weekOf(App.plan, date) : null;
-  var v = p && p.key === key && p.v != null ? p.v : E.liftVar(wkOf ? wkOf.n : 1);
+  var v = p && p.key === key && p.v != null ? p.v : E.liftV(key, wkOf ? wkOf.n : 1);
   var mix = p && p.key === key ? p.mix || null : (l && l.mix) || null;
   var wk = { ver: 2, date: date, key: key, v: v, mix: mix, lp: lp, start: Date.now(), sec: 0, ex: [], secs: [], rpe: (l && l.rpe) || null, note: (l && l.note) || '', edit: !!(l && l.ex && Object.keys(l.ex).length) };
   if (wk.edit) {
@@ -86,7 +88,7 @@ function buildWorkout(date, key) {
     Object.keys(l.ex).forEach(function (n) { var mod = findEx(n), ss = setsOf(l.ex[n]), w = ss.some(function (s) { return +s.w > 0; }) || needsWeight(n); wk.ex.push({ n: n, sec: 0, kind: w ? 'wt' : 'bw', rx: mod ? mod.rx[lp] : '', rest: mod ? restSec(mod.rest[lp]) : 90, cue: mod ? mod.cue : '', sets: ss.map(function (s) { return { w: s.w || '', r: s.r || '', done: true }; }) }); });
     return wk;
   }
-  var m = E.liftMod(key, v, mix), subs = st().subs || {};
+  var m = E.liftMod(key, v, mix), subs = subsOn(date);
   m.blocks.forEach(function (b, bi) {
     var wu = b.ex.every(function (x) { return x.wu; });
     wk.secs.push({ t: wu && bi === 0 ? 'Warm-up' : b.t, sub: wu && bi === 0 ? b.t : '', min: b.min });
