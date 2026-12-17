@@ -2541,8 +2541,8 @@ function winterMonth(date) { var m = +String(date).slice(5, 7); return m >= 11 |
 /* How well a run matched the workout: laps carry the watch's workout step index */
 function execution(p, zz, laps, ff) {
   if (!laps || !laps.length || !p || !p.steps) return null;
-  /* snow or ice: every target slows by the footing factor, so laps are judged against what the effort is worth on that surface */
-  if (zz && ff > 1) { var z2 = {}; Object.keys(zz).forEach(function (k) { var v = zz[k]; z2[k] = Array.isArray(v) && typeof v[0] === 'number' && k !== 'hr' ? [Math.round(v[0] * ff), Math.round(v[1] * ff)] : v; }); zz = z2; }
+  /* snow or ice: the slow end of every target widens by the footing factor (how much it costs varies with the snow and the route), so the right effort counts as on target */
+  if (zz && ff > 1) { var z2 = {}; Object.keys(zz).forEach(function (k) { var v = zz[k]; z2[k] = Array.isArray(v) && typeof v[0] === 'number' && k !== 'hr' ? [v[0], Math.round(v[1] * ff)] : v; }); zz = z2; }
   var work = laps.filter(function (l) { return l.t > 20 && l.d > 50; });
   if (!work.length) return null;
   var rows = [], hitN = 0, tot = 0;

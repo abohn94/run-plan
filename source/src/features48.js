@@ -18,7 +18,7 @@ function footCardHTML(date, slot, compact) {
   var k = E.footingOf(st(), date, slot), r = logOf(date)[slot] || {}, two = logOf(date).run && logOf(date).xrun;
   var what = two ? ' (' + mi(+r.mi || 0) + ' mi' + (r.pt ? ', ' + esc(r.pt.toLowerCase()) : '') + ')' : '';
   return '<section class="card footc"><div class="eyebrow">Footing</div><h3 style="margin-top:2px">' + (k ? esc(E.FOOTING[k].l) + what : 'Snow or ice on this run' + what + '?') + '</h3>' +
-    (compact && k ? '' : '<p class="small muted" style="margin:4px 0 0">' + (k && E.FOOTING[k].f >= 1.05 ? 'Pace targets for this run are judged about ' + Math.round((E.FOOTING[k].f - 1) * 100) + '% slower, form numbers aren\'t held against you, and it won\'t be used to change your paces.' : 'Snow and ice cost speed at the same effort and change your stride. Tell the app so it judges the run fairly.') + '</p>') +
+    (compact && k ? '' : '<p class="small muted" style="margin:4px 0 0">' + (k && E.FOOTING[k].f >= 1.05 ? 'Pace targets for this run allow up to ' + Math.round((E.FOOTING[k].f - 1) * 100) + '% slower, form numbers aren\'t held against you, and it won\'t be used to change your paces.' : 'Snow and ice cost speed at the same effort and change your stride. Tell the app so it judges the run fairly.') + '</p>') +
     '<div class="chips" style="margin-top:10px">' + FOOT_ORDER.map(function (x) { return '<button class="chip" data-act="foot-set" data-arg="' + jattr({ d: date, s: slot, k: x }) + '" aria-pressed="' + (k === x) + '">' + esc(E.FOOTING[x].l) + '</button>'; }).join('') + '</div></section>';
 }
 ACTIONS['foot-set'] = function (a) {

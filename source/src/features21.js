@@ -55,7 +55,7 @@ function lapRows(a) {
   return laps.map(function (l, i) {
     var typ = String(l.type || 'ACTIVE').toUpperCase(), run = /ACTIVE|INTERVAL/.test(typ);
     var zone = /WARMUP|COOLDOWN|RECOVERY|REST/.test(typ) ? (typ === 'RECOVERY' || typ === 'REST' ? null : 'E') : (steps.length ? (steps[Math.min(steps.length - 1, Math.max(0, (l.step != null ? l.step : i) - 1))] || steps[0]).z : null);
-    var tgt = p && zone && zz[zone] ? zz[zone] : null, pc = l.sp ? E.MI_M / l.sp : null; if (tgt && ffA > 1) tgt = [Math.round(tgt[0] * ffA), Math.round(tgt[1] * ffA)];
+    var tgt = p && zone && zz[zone] ? zz[zone] : null, pc = l.sp ? E.MI_M / l.sp : null; if (tgt && ffA > 1) tgt = [tgt[0], Math.round(tgt[1] * ffA)];
     var r = { i: i, n: structured && run ? ++n : !structured ? ++n : null, type: structured ? LAP_T[typ] || phraseText(typ) : 'Lap', key: structured ? (run ? 'run' : typ.toLowerCase()) : 'run', l: l, pace: pc, tgt: tgt,
       ok: tgt && pc ? pc >= tgt[0] - (zone === 'E' ? 20 : 6) && pc <= tgt[1] + (zone === 'E' ? 20 : 6) : null, a: d0, b: d0 + l.d, ta: t0, tb: t0 + (l.t || 0) };
     d0 += l.d; t0 += l.t || 0; return r;
