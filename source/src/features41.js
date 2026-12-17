@@ -5,7 +5,7 @@ function terrainFor(a) {
   var g = a && a.g || {}, ser = g.id ? SERIES[String(g.id)] : null, s = ser && (ser.s || ser);
   if (!s || !s.el || !s.d) return null;
   var T = E.terrain(s); if (!T) return null;
-  var p = null; try { p = plannedRunOn(a.date); } catch (e) {}
+  var p = null; try { p = plannedRunOn(a.date, a.g && a.g.id); } catch (e) {}
   var zz = _zonesAt7(a.date) || {}, R = E.terrainReview(T, { laps: lapsFor(g.id) || [], steps: (p && p.steps) || [], zz: zz, hrz: zz.hr || {}, kind: (p && p.type) || 'easy' });
   return R;
 }

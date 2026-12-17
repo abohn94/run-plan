@@ -17,16 +17,16 @@ function speedOf(a) { return a && a.gapSpd > 0 ? a.gapSpd : a && a.distM > 0 && 
 /* every run you've logged that has a watch activity, with its class */
 function classedRuns() {
   var logs = st().logs || {}, out = [];
-  Object.keys(logs).forEach(function (d) { ['run', 'xrun'].forEach(function (k) { var r = logs[d][k]; if (!r || r.skip || !r.gid) return; var a = actById(r.gid); if (!a) return; var pp = dayOf(d) && dayOf(d).parts.filter(E.isRun)[0]; out.push({ date: d, slot: k, r: r, a: a, cls: runClass(r.ptype, (pp || {}).title || r.name) + (isTread(a, pp) ? ':tm' : '') }); }); });
+  Object.keys(logs).forEach(function (d) { ['run', 'xrun'].forEach(function (k) { var r = logs[d][k]; if (!r || r.skip || !r.gid) return; var a = actById(r.gid); if (!a) return; if (E.slippery(st(), d)) return; var pp = runPartFor(d, k); out.push({ date: d, slot: k, r: r, a: a, cls: runClass(r.ptype, (pp || {}).title || r.name) + (isTread(a, pp) ? ':tm' : '') }); }); });
   return out.sort(function (x, y) { return x.date < y.date ? -1 : 1; });
 }
 function recapData(date, slot) {
   slot = slot || 'run';
   var r0 = logOf(date)[slot]; if (!r0 || r0.skip || !(+r0.mi > 0)) return null;
-  var a = actById(r0.gid), r = Object.assign({}, r0, { hr: r0.hr || (a && a.avgHR) || null }), day = dayOf(date), p = day && day.parts.filter(function (x) { return E.isRun(x); })[0];
+  var a = actById(r0.gid), r = Object.assign({}, r0, { hr: r0.hr || (a && a.avgHR) || null }), day = dayOf(date), p = runPartFor(date, slot);
   var kind = r.ptype || (p && p.type) || 'easy', cls = runClass(kind, (p && p.title) || r.name) + (isTread(a, p) ? ':tm' : '');
   var laps = r.gid ? lapsFor(r.gid) : null, zz = _zonesAt7(date) || {};
-  var ex = null, du = null; try { if (laps && p && p.steps) ex = E.execution(p, zz, laps); if (laps) du = E.durability(laps); } catch (e) { ex = null; }
+  var ex = null, du = null; try { if (laps && p && p.steps) ex = E.execution(p, zz, laps, E.footF(st(), date, slot)); if (laps) du = E.durability(laps); } catch (e) { ex = null; }
   var paceS = r.sec && r.mi ? r.sec / r.mi : null;
   /* verdict */
   var verdict = '', tone = 'ok';
@@ -51,7 +51,7 @@ function recapData(date, slot) {
   }
   /* similar runs: the same kind, a similar distance, the last 120 days */
   var sim = [], cmp = null;
-  if (a && r.hr && !(p && p.timed)) {
+  if (a && r.hr && !(p && p.timed) && !E.slippery(st(), date)) {
     sim = classedRuns().filter(function (x) { return x.date < date && E.diffD(x.date, date) <= 120 && x.cls === cls && x.a.avgHR && Math.abs(x.r.mi - r.mi) <= Math.max(1, r.mi * 0.35); }).slice(-3);
     var me = speedOf(a);
     if (sim.length && me) {

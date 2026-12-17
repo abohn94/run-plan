@@ -1376,3 +1376,4 @@ input.i[data-dl] { padding-right: 40px; background-image: url("data:image/svg+xm
 .hc-dot.on { width: 22px; background: var(--ink); }
 .hc-dot::after { content: ""; position: absolute; inset: -14px -4px; }
 .hc-dot { position: relative; }
+.footc .chips { display: flex; flex-wrap: wrap; gap: 8px; }

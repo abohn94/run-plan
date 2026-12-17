@@ -313,6 +313,8 @@ function runReview(a) {
   /* terrain: climbing per mile. 40+ ft/mi is a hilly run; pace is judged grade-adjusted and heart rate is read with the hills in mind */
   var climbFt = g.elevM ? Math.round(g.elevM * 3.28084) : 0, ftMi = climbFt && a.mi ? climbFt / a.mi : 0, hilly = ftMi >= 40;
   var easyish = kind === 'easy' || kind === 'recovery' || kind === 'long';
+  /* snow or ice underfoot: the run is judged by effort and heart rate; pace and stride are expected to change */
+  var fk = E.footingOf(st(), a.date, a.slot || 'run'), fF = fk ? E.FOOTING[fk].f : 1, slick = fF >= 1.05;
   var add = function (arr, sc, cat, txt, tip) { arr.push({ sc: sc, cat: cat, txt: txt, tip: tip }); };
   /* records and comparisons */
   if (R && R.recs) R.recs.forEach(function (x) { add(good, 9, 'rec', x + '.'); });
@@ -323,6 +325,7 @@ function runReview(a) {
     if (hr <= hrE[1]) add(good, kind === 'long' ? 5 : 6, 'easy', 'Kept it truly easy: ' + hr + ' bpm average, inside your easy zone (up to ' + hrE[1] + ').');
     else if (hr > hrE[1] + 3) add(fix, 6 + Math.min(3, (hr - hrE[1]) / 4) - (hilly ? 1 : 0), 'easy', 'Heart rate averaged ' + hr + ' bpm, above your easy zone (up to ' + hrE[1] + ')' + (hilly ? ' on a hilly route. Climbs push heart rate up even at the same effort, so that\'s part of it.' : '.'), 'Slow down 15–30 s/mi, and walk the steep hills if you need to. Easy runs build the aerobic engine; running them hard leaves less for the next workout.');
   } else if (easyish && paceS && eP && kind !== 'long' && paceS < eP[0] - 20) add(fix, 5, 'easy', 'A bit quick for an easy day (' + pace(paceS) + '/mi against ' + pace(eP[0]) + '–' + pace(eP[1]) + ').', 'Start the first mile at the slow end of the easy range and let it come to you. Easy days make the hard days work.');
+  if (slick) add(good, 8.5, 'foot', E.FOOTING[fk].l + ' underfoot: the same effort runs about ' + Math.round((fF - 1) * 100) + '% slower on it, so pace targets were judged ' + Math.round((fF - 1) * 100) + '% slower' + (paceS ? ' (' + pace(paceS) + '/mi on this footing is worth about ' + pace(paceS / fF) + '/mi on dry road)' : '') + '. Shorter, quicker steps to stay upright are the right call, and this run won\'t be used to change your paces.');
   if (hilly) {
     add(good, 4.5, 'hills', 'Hilly route: ' + climbFt + ' ft of climbing (' + Math.round(ftMi) + ' ft/mi). Pace is judged grade-adjusted' + (g.gapSpd > 0 ? ' (' + pace(E.MI_M / g.gapSpd) + '/mi, against ' + pace(a.sec / a.mi) + ' on the watch)' : '') + ', so the climbs don\'t count against you. Hills are strength work too.');
     var prof0 = st().profile || {};
@@ -352,6 +355,7 @@ function runReview(a) {
     var hillTip = hilly ? ' On the climbs, run by effort, not pace: shorter, quicker steps, a slight lean from the ankles, and drive the arms. Ease into the first uphill rep; it sets the heart rate for the rest.' : '';
     add(good, 5, 'reps', reps.length + ' fast segments averaging ' + pace(avgR) + '/mi' + (hilly ? ' on rolling ground' : '') + '.');
     if (fade <= 0.015) add(good, 7, 'hold', hilly && rawFade > 0.05 ? 'Your slower reps were on the climbs. Adjusted for the grade, you held steady.' : 'Held it together: your last rep was as fast as the first.');
+    else if (fade > 0.05 && slick) add(good, 3, 'hold', 'Rep paces varied with the footing. On snow and ice, steady effort matters more than steady pace.');
     else if (fade > 0.05) add(fix, 6 + Math.min(2, fade * 20), 'fade', 'Your last rep was ' + Math.round(lastR - f0) + ' s/mi slower than your first two' + (hilly ? ', even after adjusting for the hills' : '') + '.', 'Start the first reps a touch slower (about 5 s/mi, or by effort on a climb) so the last one is the fastest. A workout is won in the second half.' + hillTip);
     else if (hilly) add(fix, 3, 'hill', 'Rolling terrain makes pace hard to read.', hillTip.trim());
   }
@@ -359,12 +363,12 @@ function runReview(a) {
   if (p && p.mi && a.mi) { if (a.mi >= p.mi * 0.95) add(good, 4, 'dist', 'Did the full ' + mi(p.mi) + ' mi planned.'); else if (a.mi < p.mi * 0.8 && !p.timed) add(fix, 4, 'dist', 'Ran ' + mi(a.mi) + ' of ' + mi(p.mi) + ' planned miles.', 'If it was time, plan the route before you start. If something hurt or felt off, stopping was the right call; tell the app with "How are your legs?" on Today.'); }
   /* form on this run, judged for your body at this pace (only what you're focusing on, if you have a focus) */
   var b = bio(), v = g.distM && (g.movS || g.durS) ? g.distM / (g.movS || g.durS) : null, x = v ? formExpect(v, b) : null, ff = formFocus();
-  if (x && g.cadence && !isTread(g)) {
+  if (x && g.cadence && !isTread(g) && !slick) {
     var cd = g.cadence - x.cad;
     if (cd >= -2) add(good, ff && ff.k === 'cadence' ? 7 : 3, 'form', 'Cadence ' + Math.round(g.cadence) + ' spm, right where it should be for your height and pace.');
     else if (cd < -6 && (!ff || ff.k === 'cadence')) add(fix, 4 + Math.min(2, -cd / 6), 'form', 'Cadence ' + Math.round(g.cadence) + ' spm is low for your height at this pace (typical about ' + Math.round(x.cad) + ').', 'Shorter, quicker steps at the same pace: try the watch metronome at ' + (Math.round(g.cadence * 1.05 / 2) * 2) + ' spm for 1 minute in every 5. ' + (ff ? 'This is your current focus, so keep at it.' : 'See Running form for a full plan, and work on just this one thing.'));
   }
-  if (g.vRatio && x) { if (g.vRatio <= 7.8) add(good, 3, 'form2', 'Efficient stride: vertical ratio ' + g.vRatio + '%.'); else if (g.vRatio > 9 && (!ff || ff.k === 'bounce')) add(fix, 4, 'form2', 'Vertical ratio ' + g.vRatio + '%: a lot of bounce for your stride.', 'Think "push the ground back, not down" and keep your head level. ' + (ff ? 'Stick with your current focus.' : 'Work on this alone for a few weeks; see Running form.')); }
+  if (g.vRatio && x && !slick) { if (g.vRatio <= 7.8) add(good, 3, 'form2', 'Efficient stride: vertical ratio ' + g.vRatio + '%.'); else if (g.vRatio > 9 && (!ff || ff.k === 'bounce')) add(fix, 4, 'form2', 'Vertical ratio ' + g.vRatio + '%: a lot of bounce for your stride.', 'Think "push the ground back, not down" and keep your head level. ' + (ff ? 'Stick with your current focus.' : 'Work on this alone for a few weeks; see Running form.')); }
   if (p && p.timed && a.sec >= (p.min || 0) * 60 * 0.9) add(good, 7, 'done', 'All ' + Math.round(a.sec / 60) + ' minutes done. That\'s the whole job this week.');
   if (kind === 'race') add(good, 9, 'race', 'Race done: ' + mi(a.mi) + ' mi in ' + E.clock(a.sec) + '.');
   if (g.te >= 3 && kind === 'speed') add(good, 4, 'te', 'Real training stimulus: aerobic training effect ' + g.te + (g.ane ? ', anaerobic ' + g.ane : '') + '.');
@@ -389,7 +393,8 @@ function runFormHTML(a) {
   var r = function (lab, val, band, k) { if (!val) return; var ok = val >= band[0] && val <= band[1]; rows.push('<tr><td>' + lab + '</td><td class="num"><b>' + fmtMetric(k, val) + '</b></td><td class="num tiny muted">' + rangeTxt(k, band) + '</td><td><span class="fdot ' + (ok ? 'ok' : 'mid') + '"></span></td></tr>'); };
   r('Cadence', g.cadence, [x.cad - 4, x.cad + 12], 'cad'); r('Step length', g.stride, [x.sl * 0.88, x.sl * 1.05], 'sl'); r('Ground contact', g.gct, [x.gct - 40, x.gct + 15], 'gct'); r('Bounce', g.vOsc, [x.vo * 0.8, x.vo * 1.12], 'vo'); r('Vertical ratio', g.vRatio, [5, 8.6], 'vr');
   if (!rows.length) return '';
-  return '<section class="card"><div class="spread"><h3>Form on this run</h3><a class="small" href="#/form">Running form ›</a></div><p class="tiny muted" style="margin-top:2px">Against what\'s typical for ' + (b.h ? 'someone ' + ftIn(b.h) + (b.kg ? ', ' + lbOf(b.kg) + ' lb' : '') : 'your build') + ' at ' + pace(E.MI_M / v) + '/mi.' + (isTread(g) ? ' Treadmill step length depends on the watch\'s calibration.' : '') + '</p><div class="scroll"><table class="t fit fform"><thead><tr><th></th><th class="num">This run</th><th class="num">Typical for you</th><th></th></tr></thead><tbody>' + rows.join('') + '</tbody></table></div></section>';
+  var fk2 = E.footingOf(st(), a.date, a.slot || 'run'), slick2 = fk2 && E.FOOTING[fk2].f >= 1.05;
+  return '<section class="card"><div class="spread"><h3>Form on this run</h3><a class="small" href="#/form">Running form ›</a></div>' + (slick2 ? '<p class="tiny" style="margin-top:2px"><b>' + esc(E.FOOTING[fk2].l) + ':</b> shorter steps, a higher cadence and longer ground contact are how you stay upright on it, so these numbers aren\'t held against you.</p>' : '') + '<p class="tiny muted" style="margin-top:2px">Against what\'s typical for ' + (b.h ? 'someone ' + ftIn(b.h) + (b.kg ? ', ' + lbOf(b.kg) + ' lb' : '') : 'your build') + ' at ' + pace(E.MI_M / v) + '/mi.' + (isTread(g) ? ' Treadmill step length depends on the watch\'s calibration.' : '') + '</p><div class="scroll"><table class="t fit fform"><thead><tr><th></th><th class="num">This run</th><th class="num">Typical for you</th><th></th></tr></thead><tbody>' + rows.join('') + '</tbody></table></div></section>';
 }
 var _activity20 = VIEWS.activity;
 VIEWS.activity = function () {

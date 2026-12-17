@@ -1397,6 +1397,7 @@ input.i[data-dl] { padding-right: 40px; background-image: url("data:image/svg+xm
 .hc-dot.on { width: 22px; background: var(--ink); }
 .hc-dot::after { content: ""; position: absolute; inset: -14px -4px; }
 .hc-dot { position: relative; }
+.footc .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 
 </style>
 </head>
@@ -3462,7 +3463,7 @@ function analyze(plan, st, garmin) {
   var RPE_T = { T: 5, I: 7, M: 4, G: 4, H: 4 };   /* Garmin's effort scale: 2 easy, 3 moderate, 5 hard, 7 very hard */
   var fb = { T: [], I: [] };
   runs.forEach(function (r) {
-    if (r.ptype !== 'speed' || !r.rpe) return;
+    if (r.ptype !== 'speed' || !r.rpe || slippery(st, r.date)) return;   /* a hard-feeling tempo on snow or ice says nothing about your paces */
     var p = partOn(plan, r.date, 'speed');
     var z = mainZone(p);
     if (z !== 'T' && z !== 'I') return;
@@ -3541,7 +3542,7 @@ function lthrCheck(garmin, extra, st, vNow, garminLthr) {
   if (!garmin || !garmin.activities || !extra || !extra.laps || !(vNow > 0)) return out;
   var t0 = today(), tp = zones(vNow).T, tPace = (tp[0] + tp[1]) / 2, acts = {};
   garmin.activities.forEach(function (a) { if (a.id != null) acts[String(a.id)] = a; });
-  var lapsOn = function (date) { var r = []; Object.keys(extra.laps).forEach(function (k) { var v = extra.laps[k], a = acts[k]; if (v && v.date === date && a && a.run && !/treadmill/i.test(a.type || '')) r.push(v.laps || []); }); return r; };
+  var lapsOn = function (date) { var r = []; if (slippery(st, date)) return r; Object.keys(extra.laps).forEach(function (k) { var v = extra.laps[k], a = acts[k]; if (v && v.date === date && a && a.run && !/treadmill/i.test(a.type || '')) r.push(v.laps || []); }); return r; };
   var pc = function (l) { var sp = +l.gap || +l.sp; return sp > 0 ? MI_M / sp : null; };
   var ttDates = {};
   /* 1. races and time trials */
@@ -3563,7 +3564,7 @@ function lthrCheck(garmin, extra, st, vNow, garminLthr) {
   });
   /* 2. sustained tempo stretches */
   Object.keys(extra.laps).forEach(function (k) {
-    var v = extra.laps[k], a = acts[k]; if (!v || !a || !a.run || /treadmill/i.test(a.type || '') || ttDates[v.date] || diffD(v.date, t0) > 84 || v.date > t0) return;
+    var v = extra.laps[k], a = acts[k]; if (!v || !a || !a.run || /treadmill/i.test(a.type || '') || ttDates[v.date] || slippery(st, v.date) || diffD(v.date, t0) > 84 || v.date > t0) return;
     var hardBefore = false, ests = [];
     (v.laps || []).forEach(function (l) {
       var p = pc(l); if (!p || !(l.hr > 90) || /WARMUP|COOLDOWN|RECOVERY|REST/.test(l.type || '') || (+l.temp || 0) > 27) { hardBefore = hardBefore && !/RECOVERY|REST/.test(l.type || ''); return; }
@@ -3648,8 +3649,17 @@ function matchGarmin(st, plan, garmin) {
     list.forEach(function (a) {
       if (a.run) {
         var slot = slots.shift();
-        var p = plan ? partOn(plan, date) : null;
         var mi = round1((a.distM || 0) / MI_M), sec = Math.round(a.movS || a.durS || 0);
+        /* two runs planned: the watch run goes with the planned run closest to it in distance that isn't already matched */
+        var p = plan ? partOn(plan, date) : null;
+        if (plan && slot) {
+          var wk0 = weekOf(plan, date), dy0 = wk0 && dayAt(wk0, date), rps = dy0 ? dy0.parts.filter(isRun) : [];
+          if (rps.length > 1) {
+            var taken = ['run', 'xrun'].map(function (k) { var x = adds.filter(function (y) { return y.date === date && y.slot === k; })[0], r = x ? x.rec : l[k]; return r && r.pt; }).filter(Boolean);
+            var free = rps.filter(function (q) { return taken.indexOf(q.title) < 0; });
+            if (free.length) p = free.slice().sort(function (x, y) { return Math.abs((x.mi || 0) - mi) - Math.abs((y.mi || 0) - mi); })[0];
+          }
+        }
         if (!slot) {
           /* a third (or later) run that day: add it to the day's shorter run (usually a warm-up or easy jog, so the main
              workout's pace and splits stay clean) so every mile counts in your totals */
@@ -3660,7 +3670,7 @@ function matchGarmin(st, plan, garmin) {
           if (c.add) c.add.rec = merged; else adds.push({ date: date, slot: c.k, id: a.id, rec: merged });
           return;
         }
-        adds.push({ date: date, slot: slot, id: a.id, rec: { src: 'garmin', gid: a.id, ptype: a.race ? 'race' : (p ? p.type : 'easy'), mi: mi, sec: sec, hr: a.avgHR || null, maxhr: a.maxHR || null, te: a.te || null, name: a.name || '', rpe: a.rpe || null, feel: a.feel || null, seg: a.race && mi >= 1 ? { mi: mi, sec: sec, race: true } : null } });
+        adds.push({ date: date, slot: slot, id: a.id, rec: { src: 'garmin', gid: a.id, ptype: a.race ? 'race' : (p ? p.type : 'easy'), pt: p ? p.title : null, mi: mi, sec: sec, hr: a.avgHR || null, maxhr: a.maxHR || null, te: a.te || null, name: a.name || '', rpe: a.rpe || null, feel: a.feel || null, seg: a.race && mi >= 1 ? { mi: mi, sec: sec, race: true } : null } });
       } else if (a.strength) {
         if (!l.lift && !adds.some(function (x) { return x.date === date && x.slot === 'lift'; })) adds.push({ date: date, slot: 'lift', id: a.id, rec: { src: 'garmin', gid: a.id, key: null, min: Math.round((a.durS || 0) / 60), ex: {} } });
       } else {
@@ -4840,9 +4850,19 @@ function goalOdds(plan, an, ev, garminPred) {
   return { p: Math.round(clamp(p, 0.03, 0.95) * 100), garmin: gp || null, expected: Math.round(tExp), goal: g, vRace: round1(vExp), weeks: Math.round(diffD(today(), ev.date) / 7), tips: need };
 }
 
+/* Footing on outdoor runs (asked November to April). f: how much slower the same effort runs on it, a planning estimate:
+   snow and ice cost extra energy (the foot sinks or slips) and you rightly shorten your stride to stay upright. */
+var FOOTING = { clear: { f: 1, l: 'Clear' }, wet: { f: 1.02, l: 'Wet or slushy' }, packed: { f: 1.05, l: 'Packed snow' }, snow: { f: 1.1, l: 'Fresh snow' }, ice: { f: 1.12, l: 'Icy' }, mixed: { f: 1.12, l: 'Snow and ice' } };
+function footingOf(st, date, slot) { var x = (st && st.footing || {})[date + '|' + (slot || 'run')] || (st && st.footing || {})[date]; return x && FOOTING[x.k] ? x.k : null; }
+function footF(st, date, slot) { var k = footingOf(st, date, slot); return k ? FOOTING[k].f : 1; }
+function slippery(st, date) { return ['run', 'xrun'].some(function (s) { return footF(st, date, s) >= 1.05; }); }
+function winterMonth(date) { var m = +String(date).slice(5, 7); return m >= 11 || m <= 4; }
+
 /* How well a run matched the workout: laps carry the watch's workout step index */
-function execution(p, zz, laps) {
+function execution(p, zz, laps, ff) {
   if (!laps || !laps.length || !p || !p.steps) return null;
+  /* snow or ice: every target slows by the footing factor, so laps are judged against what the effort is worth on that surface */
+  if (zz && ff > 1) { var z2 = {}; Object.keys(zz).forEach(function (k) { var v = zz[k]; z2[k] = Array.isArray(v) && typeof v[0] === 'number' && k !== 'hr' ? [Math.round(v[0] * ff), Math.round(v[1] * ff)] : v; }); zz = z2; }
   var work = laps.filter(function (l) { return l.t > 20 && l.d > 50; });
   if (!work.length) return null;
   var rows = [], hitN = 0, tot = 0;
@@ -4858,7 +4878,7 @@ function execution(p, zz, laps) {
   var main = rows.filter(function (r) { return r.type !== 'WARMUP' && r.type !== 'COOLDOWN' && r.type !== 'RECOVERY' && r.type !== 'REST' && r.ok != null; });
   var fade = null;
   if (main.length >= 3) { var a = main.slice(0, Math.ceil(main.length / 2)), b = main.slice(Math.ceil(main.length / 2)); fade = Math.round(mean(b.map(function (r) { return r.pace; })) - mean(a.map(function (r) { return r.pace; }))); }
-  return { score: tot ? Math.round(hitN / tot * 100) : null, hit: hitN, of: tot, rows: rows, fade: fade, garmin: mean(work.filter(function (l) { return l.score != null; }).map(function (l) { return l.score; })) };
+  return { ff: ff > 1 ? ff : null, score: tot ? Math.round(hitN / tot * 100) : null, hit: hitN, of: tot, rows: rows, fade: fade, garmin: mean(work.filter(function (l) { return l.score != null; }).map(function (l) { return l.score; })) };
 }
 /* Durability: aerobic decoupling over a long run (pace per heartbeat, second half vs first) */
 function durability(laps) {
@@ -4946,7 +4966,7 @@ var api = {
   analyze: analyze, compliance: compliance, weekIntensity: weekIntensity, partKey: partKey, sessionAlternatives: sessionAlternatives, missedThisWeek: missedThisWeek, restDayOffer: restDayOffer, loadFocus: loadFocus, setWeekStart: setWeekStart, rotateProfile: rotateProfile, DOW_ABS: DOW_ABS, DOW_LONG_ABS: DOW_LONG_ABS, fitnessReadings: fitnessReadings, latestReading: latestReading, ltSpeedToPace: ltSpeedToPace, matchGarmin: matchGarmin, readiness: readiness, recommend: recommend, nutrition: nutrition, liftAdvice: liftAdvice,
   weekOf: weekOf, dayAt: dayAt, LADDER: LADDER, partOn: partOn, zonesFor: zonesFor, describe: describe, structure: structure, estMinutes: estMinutes, stepMiles: stepMiles,
   fitItems: fitItems, workoutFile: workoutFile, workoutFit: workoutFit, zipFiles: zipFiles, fitCrc: fitCrc, flattenSteps: flattenSteps,
-  loadMiles: loadMiles, vdotFromThreshold: vdotFromThreshold, vdotFromVo2: vdotFromVo2, hrZones: hrZones, hrAnchors: hrAnchors, lthrCheck: lthrCheck, rirOf: rirOf, e1rmSet: e1rmSet, bestE1: bestE1, loadFor: loadFor, liftNext: liftNext, liftV: liftV, LIFT_REL: LIFT_REL, effortGap: effortGap, gradeFactor: gradeFactor, weekTarget: weekTarget, hrZoneSet: hrZoneSet, checkinFor: checkinFor, maxHrSeen: maxHrSeen, weekStatuses: weekStatuses, liftRotation: liftRotation
+  loadMiles: loadMiles, vdotFromThreshold: vdotFromThreshold, vdotFromVo2: vdotFromVo2, hrZones: hrZones, hrAnchors: hrAnchors, lthrCheck: lthrCheck, rirOf: rirOf, e1rmSet: e1rmSet, bestE1: bestE1, loadFor: loadFor, liftNext: liftNext, liftV: liftV, LIFT_REL: LIFT_REL, effortGap: effortGap, FOOTING: FOOTING, footingOf: footingOf, footF: footF, slippery: slippery, winterMonth: winterMonth, gradeFactor: gradeFactor, weekTarget: weekTarget, hrZoneSet: hrZoneSet, checkinFor: checkinFor, maxHrSeen: maxHrSeen, weekStatuses: weekStatuses, liftRotation: liftRotation
 };
 /* Calendar shifts go through a review: st.calAck holds what you accepted per date ("day" / "eve" / "night",
    "none" for no shift, or "x:<type>" for a shift you chose not to plan around). With prefs.calAuto the
@@ -9828,10 +9848,10 @@ VIEWS.preview = function () {
 
 /* ---------- execution score and durability for a run ---------- */
 function lapsFor(gid) { var l = GX().laps && GX().laps[String(gid)]; return l ? l.laps : null; }
-function plannedRunOn(date) { var d = dayOf(date); return d ? d.parts.filter(function (p) { return E.isRun(p) && p.steps; })[0] : null; }
+function plannedRunOn(date, gid) { var l = logOf(date), slot = gid && l.xrun && String(l.xrun.gid) === String(gid) ? 'xrun' : 'run', p = runPartFor(date, slot); if (p && p.steps) return p; var d = dayOf(date); return d ? d.parts.filter(function (q) { return E.isRun(q) && q.steps; })[0] : null; }
 function executionCard(date, gid) {
   var laps = lapsFor(gid); if (!laps) return '';
-  var p = plannedRunOn(date), zz = _zonesAt7(date), ex = E.execution(p || { title: 'Splits', steps: [{ k: 'run', z: null }] }, p ? zz : null, laps), du = E.durability(laps);
+  var l0 = logOf(date), sl0 = l0.xrun && String(l0.xrun.gid) === String(gid) ? 'xrun' : 'run', p = plannedRunOn(date, gid), zz = _zonesAt7(date), ex = E.execution(p || { title: 'Splits', steps: [{ k: 'run', z: null }] }, p ? zz : null, laps, E.footF(st(), date, sl0)), du = E.durability(laps);
   if (!ex && !du) return '';
   var html = '<section class="card exec"><div class="spread"><h3>' + (p ? 'How it went' : 'Splits') + '</h3>' + (ex && ex.score != null ? '<span class="score ' + (ex.score >= 80 ? 'ok' : ex.score >= 50 ? 'mid' : 'low') + '">' + ex.score + '%</span>' : '') + '</div>';
   if (ex) {
@@ -11127,7 +11147,7 @@ function todayRank(el, txt) {
   if (/ greet /.test(c) || /pagehead/.test(c)) return 0;
   if (/ (herow|hero|venue|liftbub|restcard|crossbub|sess) /.test(c) || /YOUR PLAN STARTS/.test(t)) return 10;
   if (/ lv-/.test(c) || /MORNING READINESS|READINESS/.test(t.slice(0, 40))) return 20;
-  if (/HOW DID IT FEEL/.test(t.slice(0, 30))) return 22;
+  if (/HOW DID IT FEEL/.test(t.slice(0, 30)) || / footc /.test(c)) return 22;
   if (/ tipc /.test(c) && !/WANT A TIP|GOOD TO KNOW|NEW TO RUNNING/.test(t)) return 24;
   if (/ btns /.test(c) && /ADD A WORKOUT/.test(t)) return 25;
   if (/ (calrev|missed|postrace|rpt|awayc|banner|tipc|offer) /.test(c) || /A NEW WEEK STARTS|WEEKLY REPORT/.test(t.slice(0, 40))) return 30;
@@ -11527,7 +11547,7 @@ function keyExecutions(daysBack) {
     var laps = lapsFor(gid); if (!laps) continue;
     var day = dayOf(d), p = day && day.parts.filter(function (x) { return (x.type === 'speed' || x.type === 'long') && x.steps; })[0];
     if (!p) continue;
-    var ex = null; try { ex = E.execution(p, _zonesAt7(d), laps); } catch (e) { ex = null; }
+    var ex = null; try { ex = E.execution(p, _zonesAt7(d), laps, E.footF(st(), d, 'run')); } catch (e) { ex = null; }
     if (!ex) continue;
     var byZ = {}, hrZ = {}, zz = _zonesAt7(d) || {};
     ex.rows.forEach(function (r) {
@@ -11663,16 +11683,16 @@ function speedOf(a) { return a && a.gapSpd > 0 ? a.gapSpd : a && a.distM > 0 && 
 /* every run you've logged that has a watch activity, with its class */
 function classedRuns() {
   var logs = st().logs || {}, out = [];
-  Object.keys(logs).forEach(function (d) { ['run', 'xrun'].forEach(function (k) { var r = logs[d][k]; if (!r || r.skip || !r.gid) return; var a = actById(r.gid); if (!a) return; var pp = dayOf(d) && dayOf(d).parts.filter(E.isRun)[0]; out.push({ date: d, slot: k, r: r, a: a, cls: runClass(r.ptype, (pp || {}).title || r.name) + (isTread(a, pp) ? ':tm' : '') }); }); });
+  Object.keys(logs).forEach(function (d) { ['run', 'xrun'].forEach(function (k) { var r = logs[d][k]; if (!r || r.skip || !r.gid) return; var a = actById(r.gid); if (!a) return; if (E.slippery(st(), d)) return; var pp = runPartFor(d, k); out.push({ date: d, slot: k, r: r, a: a, cls: runClass(r.ptype, (pp || {}).title || r.name) + (isTread(a, pp) ? ':tm' : '') }); }); });
   return out.sort(function (x, y) { return x.date < y.date ? -1 : 1; });
 }
 function recapData(date, slot) {
   slot = slot || 'run';
   var r0 = logOf(date)[slot]; if (!r0 || r0.skip || !(+r0.mi > 0)) return null;
-  var a = actById(r0.gid), r = Object.assign({}, r0, { hr: r0.hr || (a && a.avgHR) || null }), day = dayOf(date), p = day && day.parts.filter(function (x) { return E.isRun(x); })[0];
+  var a = actById(r0.gid), r = Object.assign({}, r0, { hr: r0.hr || (a && a.avgHR) || null }), day = dayOf(date), p = runPartFor(date, slot);
   var kind = r.ptype || (p && p.type) || 'easy', cls = runClass(kind, (p && p.title) || r.name) + (isTread(a, p) ? ':tm' : '');
   var laps = r.gid ? lapsFor(r.gid) : null, zz = _zonesAt7(date) || {};
-  var ex = null, du = null; try { if (laps && p && p.steps) ex = E.execution(p, zz, laps); if (laps) du = E.durability(laps); } catch (e) { ex = null; }
+  var ex = null, du = null; try { if (laps && p && p.steps) ex = E.execution(p, zz, laps, E.footF(st(), date, slot)); if (laps) du = E.durability(laps); } catch (e) { ex = null; }
   var paceS = r.sec && r.mi ? r.sec / r.mi : null;
   /* verdict */
   var verdict = '', tone = 'ok';
@@ -11697,7 +11717,7 @@ function recapData(date, slot) {
   }
   /* similar runs: the same kind, a similar distance, the last 120 days */
   var sim = [], cmp = null;
-  if (a && r.hr && !(p && p.timed)) {
+  if (a && r.hr && !(p && p.timed) && !E.slippery(st(), date)) {
     sim = classedRuns().filter(function (x) { return x.date < date && E.diffD(x.date, date) <= 120 && x.cls === cls && x.a.avgHR && Math.abs(x.r.mi - r.mi) <= Math.max(1, r.mi * 0.35); }).slice(-3);
     var me = speedOf(a);
     if (sim.length && me) {
@@ -12836,6 +12856,8 @@ function runReview(a) {
   /* terrain: climbing per mile. 40+ ft/mi is a hilly run; pace is judged grade-adjusted and heart rate is read with the hills in mind */
   var climbFt = g.elevM ? Math.round(g.elevM * 3.28084) : 0, ftMi = climbFt && a.mi ? climbFt / a.mi : 0, hilly = ftMi >= 40;
   var easyish = kind === 'easy' || kind === 'recovery' || kind === 'long';
+  /* snow or ice underfoot: the run is judged by effort and heart rate; pace and stride are expected to change */
+  var fk = E.footingOf(st(), a.date, a.slot || 'run'), fF = fk ? E.FOOTING[fk].f : 1, slick = fF >= 1.05;
   var add = function (arr, sc, cat, txt, tip) { arr.push({ sc: sc, cat: cat, txt: txt, tip: tip }); };
   /* records and comparisons */
   if (R && R.recs) R.recs.forEach(function (x) { add(good, 9, 'rec', x + '.'); });
@@ -12846,6 +12868,7 @@ function runReview(a) {
     if (hr <= hrE[1]) add(good, kind === 'long' ? 5 : 6, 'easy', 'Kept it truly easy: ' + hr + ' bpm average, inside your easy zone (up to ' + hrE[1] + ').');
     else if (hr > hrE[1] + 3) add(fix, 6 + Math.min(3, (hr - hrE[1]) / 4) - (hilly ? 1 : 0), 'easy', 'Heart rate averaged ' + hr + ' bpm, above your easy zone (up to ' + hrE[1] + ')' + (hilly ? ' on a hilly route. Climbs push heart rate up even at the same effort, so that\'s part of it.' : '.'), 'Slow down 15–30 s/mi, and walk the steep hills if you need to. Easy runs build the aerobic engine; running them hard leaves less for the next workout.');
   } else if (easyish && paceS && eP && kind !== 'long' && paceS < eP[0] - 20) add(fix, 5, 'easy', 'A bit quick for an easy day (' + pace(paceS) + '/mi against ' + pace(eP[0]) + '–' + pace(eP[1]) + ').', 'Start the first mile at the slow end of the easy range and let it come to you. Easy days make the hard days work.');
+  if (slick) add(good, 8.5, 'foot', E.FOOTING[fk].l + ' underfoot: the same effort runs about ' + Math.round((fF - 1) * 100) + '% slower on it, so pace targets were judged ' + Math.round((fF - 1) * 100) + '% slower' + (paceS ? ' (' + pace(paceS) + '/mi on this footing is worth about ' + pace(paceS / fF) + '/mi on dry road)' : '') + '. Shorter, quicker steps to stay upright are the right call, and this run won\'t be used to change your paces.');
   if (hilly) {
     add(good, 4.5, 'hills', 'Hilly route: ' + climbFt + ' ft of climbing (' + Math.round(ftMi) + ' ft/mi). Pace is judged grade-adjusted' + (g.gapSpd > 0 ? ' (' + pace(E.MI_M / g.gapSpd) + '/mi, against ' + pace(a.sec / a.mi) + ' on the watch)' : '') + ', so the climbs don\'t count against you. Hills are strength work too.');
     var prof0 = st().profile || {};
@@ -12875,6 +12898,7 @@ function runReview(a) {
     var hillTip = hilly ? ' On the climbs, run by effort, not pace: shorter, quicker steps, a slight lean from the ankles, and drive the arms. Ease into the first uphill rep; it sets the heart rate for the rest.' : '';
     add(good, 5, 'reps', reps.length + ' fast segments averaging ' + pace(avgR) + '/mi' + (hilly ? ' on rolling ground' : '') + '.');
     if (fade <= 0.015) add(good, 7, 'hold', hilly && rawFade > 0.05 ? 'Your slower reps were on the climbs. Adjusted for the grade, you held steady.' : 'Held it together: your last rep was as fast as the first.');
+    else if (fade > 0.05 && slick) add(good, 3, 'hold', 'Rep paces varied with the footing. On snow and ice, steady effort matters more than steady pace.');
     else if (fade > 0.05) add(fix, 6 + Math.min(2, fade * 20), 'fade', 'Your last rep was ' + Math.round(lastR - f0) + ' s/mi slower than your first two' + (hilly ? ', even after adjusting for the hills' : '') + '.', 'Start the first reps a touch slower (about 5 s/mi, or by effort on a climb) so the last one is the fastest. A workout is won in the second half.' + hillTip);
     else if (hilly) add(fix, 3, 'hill', 'Rolling terrain makes pace hard to read.', hillTip.trim());
   }
@@ -12882,12 +12906,12 @@ function runReview(a) {
   if (p && p.mi && a.mi) { if (a.mi >= p.mi * 0.95) add(good, 4, 'dist', 'Did the full ' + mi(p.mi) + ' mi planned.'); else if (a.mi < p.mi * 0.8 && !p.timed) add(fix, 4, 'dist', 'Ran ' + mi(a.mi) + ' of ' + mi(p.mi) + ' planned miles.', 'If it was time, plan the route before you start. If something hurt or felt off, stopping was the right call; tell the app with "How are your legs?" on Today.'); }
   /* form on this run, judged for your body at this pace (only what you're focusing on, if you have a focus) */
   var b = bio(), v = g.distM && (g.movS || g.durS) ? g.distM / (g.movS || g.durS) : null, x = v ? formExpect(v, b) : null, ff = formFocus();
-  if (x && g.cadence && !isTread(g)) {
+  if (x && g.cadence && !isTread(g) && !slick) {
     var cd = g.cadence - x.cad;
     if (cd >= -2) add(good, ff && ff.k === 'cadence' ? 7 : 3, 'form', 'Cadence ' + Math.round(g.cadence) + ' spm, right where it should be for your height and pace.');
     else if (cd < -6 && (!ff || ff.k === 'cadence')) add(fix, 4 + Math.min(2, -cd / 6), 'form', 'Cadence ' + Math.round(g.cadence) + ' spm is low for your height at this pace (typical about ' + Math.round(x.cad) + ').', 'Shorter, quicker steps at the same pace: try the watch metronome at ' + (Math.round(g.cadence * 1.05 / 2) * 2) + ' spm for 1 minute in every 5. ' + (ff ? 'This is your current focus, so keep at it.' : 'See Running form for a full plan, and work on just this one thing.'));
   }
-  if (g.vRatio && x) { if (g.vRatio <= 7.8) add(good, 3, 'form2', 'Efficient stride: vertical ratio ' + g.vRatio + '%.'); else if (g.vRatio > 9 && (!ff || ff.k === 'bounce')) add(fix, 4, 'form2', 'Vertical ratio ' + g.vRatio + '%: a lot of bounce for your stride.', 'Think "push the ground back, not down" and keep your head level. ' + (ff ? 'Stick with your current focus.' : 'Work on this alone for a few weeks; see Running form.')); }
+  if (g.vRatio && x && !slick) { if (g.vRatio <= 7.8) add(good, 3, 'form2', 'Efficient stride: vertical ratio ' + g.vRatio + '%.'); else if (g.vRatio > 9 && (!ff || ff.k === 'bounce')) add(fix, 4, 'form2', 'Vertical ratio ' + g.vRatio + '%: a lot of bounce for your stride.', 'Think "push the ground back, not down" and keep your head level. ' + (ff ? 'Stick with your current focus.' : 'Work on this alone for a few weeks; see Running form.')); }
   if (p && p.timed && a.sec >= (p.min || 0) * 60 * 0.9) add(good, 7, 'done', 'All ' + Math.round(a.sec / 60) + ' minutes done. That\'s the whole job this week.');
   if (kind === 'race') add(good, 9, 'race', 'Race done: ' + mi(a.mi) + ' mi in ' + E.clock(a.sec) + '.');
   if (g.te >= 3 && kind === 'speed') add(good, 4, 'te', 'Real training stimulus: aerobic training effect ' + g.te + (g.ane ? ', anaerobic ' + g.ane : '') + '.');
@@ -12912,7 +12936,8 @@ function runFormHTML(a) {
   var r = function (lab, val, band, k) { if (!val) return; var ok = val >= band[0] && val <= band[1]; rows.push('<tr><td>' + lab + '</td><td class="num"><b>' + fmtMetric(k, val) + '</b></td><td class="num tiny muted">' + rangeTxt(k, band) + '</td><td><span class="fdot ' + (ok ? 'ok' : 'mid') + '"></span></td></tr>'); };
   r('Cadence', g.cadence, [x.cad - 4, x.cad + 12], 'cad'); r('Step length', g.stride, [x.sl * 0.88, x.sl * 1.05], 'sl'); r('Ground contact', g.gct, [x.gct - 40, x.gct + 15], 'gct'); r('Bounce', g.vOsc, [x.vo * 0.8, x.vo * 1.12], 'vo'); r('Vertical ratio', g.vRatio, [5, 8.6], 'vr');
   if (!rows.length) return '';
-  return '<section class="card"><div class="spread"><h3>Form on this run</h3><a class="small" href="#/form">Running form ›</a></div><p class="tiny muted" style="margin-top:2px">Against what\'s typical for ' + (b.h ? 'someone ' + ftIn(b.h) + (b.kg ? ', ' + lbOf(b.kg) + ' lb' : '') : 'your build') + ' at ' + pace(E.MI_M / v) + '/mi.' + (isTread(g) ? ' Treadmill step length depends on the watch\'s calibration.' : '') + '</p><div class="scroll"><table class="t fit fform"><thead><tr><th></th><th class="num">This run</th><th class="num">Typical for you</th><th></th></tr></thead><tbody>' + rows.join('') + '</tbody></table></div></section>';
+  var fk2 = E.footingOf(st(), a.date, a.slot || 'run'), slick2 = fk2 && E.FOOTING[fk2].f >= 1.05;
+  return '<section class="card"><div class="spread"><h3>Form on this run</h3><a class="small" href="#/form">Running form ›</a></div>' + (slick2 ? '<p class="tiny" style="margin-top:2px"><b>' + esc(E.FOOTING[fk2].l) + ':</b> shorter steps, a higher cadence and longer ground contact are how you stay upright on it, so these numbers aren\'t held against you.</p>' : '') + '<p class="tiny muted" style="margin-top:2px">Against what\'s typical for ' + (b.h ? 'someone ' + ftIn(b.h) + (b.kg ? ', ' + lbOf(b.kg) + ' lb' : '') : 'your build') + ' at ' + pace(E.MI_M / v) + '/mi.' + (isTread(g) ? ' Treadmill step length depends on the watch\'s calibration.' : '') + '</p><div class="scroll"><table class="t fit fform"><thead><tr><th></th><th class="num">This run</th><th class="num">Typical for you</th><th></th></tr></thead><tbody>' + rows.join('') + '</tbody></table></div></section>';
 }
 var _activity20 = VIEWS.activity;
 VIEWS.activity = function () {
@@ -13006,12 +13031,12 @@ function statsHTML(a) {
 var LAP_T = { WARMUP: 'Warm up', ACTIVE: 'Run', INTERVAL: 'Run', RECOVERY: 'Recovery', REST: 'Rest', COOLDOWN: 'Cool down' };
 function lapRows(a) {
   var laps = a.g && a.g.id ? lapsFor(a.g.id) : null; if (!laps || !laps.length) return null;
-  var p = plannedRunOn(a.date), zz = _zonesAt7(a.date) || {}, steps = p && p.steps ? p.steps.filter(function (s) { return s.k === 'run' || s.k === 'rep'; }) : [];
-  var structured = laps.some(function (l) { return /RECOVERY|REST|WARMUP|COOLDOWN/.test(l.type || ''); }), n = 0, d0 = 0, t0 = 0;
+  var p = plannedRunOn(a.date, a.g && a.g.id), zz = _zonesAt7(a.date) || {}, steps = p && p.steps ? p.steps.filter(function (s) { return s.k === 'run' || s.k === 'rep'; }) : [];
+  var lg0 = logOf(a.date), ffA = E.footF(st(), a.date, lg0.xrun && a.g && String(lg0.xrun.gid) === String(a.g.id) ? 'xrun' : 'run'), structured = laps.some(function (l) { return /RECOVERY|REST|WARMUP|COOLDOWN/.test(l.type || ''); }), n = 0, d0 = 0, t0 = 0;
   return laps.map(function (l, i) {
     var typ = String(l.type || 'ACTIVE').toUpperCase(), run = /ACTIVE|INTERVAL/.test(typ);
     var zone = /WARMUP|COOLDOWN|RECOVERY|REST/.test(typ) ? (typ === 'RECOVERY' || typ === 'REST' ? null : 'E') : (steps.length ? (steps[Math.min(steps.length - 1, Math.max(0, (l.step != null ? l.step : i) - 1))] || steps[0]).z : null);
-    var tgt = p && zone && zz[zone] ? zz[zone] : null, pc = l.sp ? E.MI_M / l.sp : null;
+    var tgt = p && zone && zz[zone] ? zz[zone] : null, pc = l.sp ? E.MI_M / l.sp : null; if (tgt && ffA > 1) tgt = [Math.round(tgt[0] * ffA), Math.round(tgt[1] * ffA)];
     var r = { i: i, n: structured && run ? ++n : !structured ? ++n : null, type: structured ? LAP_T[typ] || phraseText(typ) : 'Lap', key: structured ? (run ? 'run' : typ.toLowerCase()) : 'run', l: l, pace: pc, tgt: tgt,
       ok: tgt && pc ? pc >= tgt[0] - (zone === 'E' ? 20 : 6) && pc <= tgt[1] + (zone === 'E' ? 20 : 6) : null, a: d0, b: d0 + l.d, ta: t0, tb: t0 + (l.t || 0) };
     d0 += l.d; t0 += l.t || 0; return r;
@@ -13043,7 +13068,7 @@ function lapsHTML(a) {
       (isOpen && det.length ? '<tr class="lapdet"><td></td><td colspan="5"><div class="lapgrid">' + det.map(function (d) { return '<span><small>' + d[0] + '</small><b>' + d[1] + '</b></span>'; }).join('') + '</div></td></tr>' : '');
   }).join('');
   var tt = rows.reduce(function (s, r) { return s + (r.l.t || 0); }, 0), td = rows.reduce(function (s, r) { return s + r.l.d; }, 0);
-  var p = plannedRunOn(a.date), done = rows.filter(function (r) { return r.ok != null && r.key === 'run'; }), hit = done.filter(function (r) { return r.ok; }).length;
+  var p = plannedRunOn(a.date, a.g && a.g.id), done = rows.filter(function (r) { return r.ok != null && r.key === 'run'; }), hit = done.filter(function (r) { return r.ok; }).length;
   var du = null; try { du = E.durability(rows.map(function (r) { return r.l; })); } catch (e) { du = null; }
   return '<section class="card lapcard">' + (p ? '<p class="small"><b>Planned:</b> ' + esc(p.title) + (done.length ? ' · ' + hit + ' of ' + done.length + ' run laps on target' : '') + '</p>' : '') + chips +
     '<div class="scroll"><table class="t fit laptab"><thead><tr><th class="num">#</th><th>Type</th><th class="num">Time</th><th class="num">Mi</th><th class="num">Pace</th><th class="num">HR</th></tr></thead><tbody>' + body +
@@ -16473,7 +16498,7 @@ function terrainFor(a) {
   var g = a && a.g || {}, ser = g.id ? SERIES[String(g.id)] : null, s = ser && (ser.s || ser);
   if (!s || !s.el || !s.d) return null;
   var T = E.terrain(s); if (!T) return null;
-  var p = null; try { p = plannedRunOn(a.date); } catch (e) {}
+  var p = null; try { p = plannedRunOn(a.date, a.g && a.g.id); } catch (e) {}
   var zz = _zonesAt7(a.date) || {}, R = E.terrainReview(T, { laps: lapsFor(g.id) || [], steps: (p && p.steps) || [], zz: zz, hrz: zz.hr || {}, kind: (p && p.type) || 'easy' });
   return R;
 }
@@ -16914,6 +16939,59 @@ document.addEventListener('click', function (e) {
   [].forEach.call(car.querySelectorAll('.hc-slide'), function (el) { el.dataset.pos = (+el.dataset.i - want + n) % n; });
   if (want !== cur) hcLayout(car);
 }, true);
+
+/* ---------- which planned run a logged run was: two runs on one day each keep their own plan ---------- */
+function runPartFor(date, slot) {
+  var d = dayOf(date), rs = d ? d.parts.filter(E.isRun) : [], r = logOf(date)[slot || 'run'];
+  if (!rs.length) return null;
+  if (r && r.pt) { var byT = rs.filter(function (p) { return p.title === r.pt; })[0]; if (byT) return byT; }
+  if (rs.length > 1 && r && r.ptype) { var other = logOf(date)[slot === 'xrun' ? 'run' : 'xrun'], byK = rs.filter(function (p) { return p.type === r.ptype && !(other && other.pt === p.title); }); if (byK.length === 1) return byK[0]; }
+  return rs[slot === 'xrun' && rs.length > 1 ? 1 : 0];
+}
+
+/* ---------- footing: November to April, outdoor runs ask about snow and ice ---------- */
+var FOOT_ORDER = ['clear', 'wet', 'packed', 'snow', 'ice', 'mixed'];
+function footOutdoor(date, slot) {
+  var r = logOf(date)[slot]; if (!r || r.skip || !(+r.mi > 0)) return false;
+  var a = r.gid ? actById(r.gid) : null, p = runPartFor(date, slot);
+  return a ? !/treadmill|indoor/i.test((a.type || '') + ' ' + (a.name || '')) : !(p && p.treadmill);
+}
+function footCardHTML(date, slot, compact) {
+  var k = E.footingOf(st(), date, slot), r = logOf(date)[slot] || {}, two = logOf(date).run && logOf(date).xrun;
+  var what = two ? ' (' + mi(+r.mi || 0) + ' mi' + (r.pt ? ', ' + esc(r.pt.toLowerCase()) : '') + ')' : '';
+  return '<section class="card footc"><div class="eyebrow">Footing</div><h3 style="margin-top:2px">' + (k ? esc(E.FOOTING[k].l) + what : 'Snow or ice on this run' + what + '?') + '</h3>' +
+    (compact && k ? '' : '<p class="small muted" style="margin:4px 0 0">' + (k && E.FOOTING[k].f >= 1.05 ? 'Pace targets for this run are judged about ' + Math.round((E.FOOTING[k].f - 1) * 100) + '% slower, form numbers aren\'t held against you, and it won\'t be used to change your paces.' : 'Snow and ice cost speed at the same effort and change your stride. Tell the app so it judges the run fairly.') + '</p>') +
+    '<div class="chips" style="margin-top:10px">' + FOOT_ORDER.map(function (x) { return '<button class="chip" data-act="foot-set" data-arg="' + jattr({ d: date, s: slot, k: x }) + '" aria-pressed="' + (k === x) + '">' + esc(E.FOOTING[x].l) + '</button>'; }).join('') + '</div></section>';
+}
+ACTIONS['foot-set'] = function (a) {
+  var key = a.d + '|' + a.s;
+  Store.edit('footing', key, function (S) { S.footing = S.footing || {}; if (S.footing[key] && S.footing[key].k === a.k) delete S.footing[key]; else S.footing[key] = { k: a.k, at: new Date().toISOString() }; });
+  toast(a.k === 'clear' || a.k === 'wet' ? 'Saved' : 'Saved. The run is judged for ' + E.FOOTING[a.k].l.toLowerCase());
+};
+var _activity48 = VIEWS.activity;
+VIEWS.activity = function () {
+  var h = _activity48();
+  try {
+    var a = actByKey(App.args[0]); if (!a || a.kind !== 'run' || !E.winterMonth(a.date) || a.date > App.today) return h;
+    var slot = a.slot || 'run'; if (!footOutdoor(a.date, slot)) return h;
+    var tpl = document.createElement('template'); tpl.innerHTML = h;
+    var first = tpl.content.firstElementChild, box = document.createElement('div'); box.innerHTML = footCardHTML(a.date, slot, true);
+    if (first && first.nextSibling) tpl.content.insertBefore(box.firstChild, first.nextSibling); else tpl.content.appendChild(box.firstChild);
+    var out = document.createElement('div'); out.appendChild(tpl.content); return out.innerHTML;
+  } catch (e) { return h; }
+};
+var _today48 = VIEWS.today;
+VIEWS.today = function () {
+  var h = _today48();
+  try {
+    var t = App.today; if (!E.winterMonth(t)) return h;
+    var ask = ['run', 'xrun'].filter(function (s) { return footOutdoor(t, s) && !E.footingOf(st(), t, s); });
+    if (!ask.length) return h;
+    var cards = ask.map(function (s) { return footCardHTML(t, s, false); }).join('');
+    /* right after the day's workout cards */
+    var i = h.indexOf('<section class="card lv-'); return i > 0 ? h.slice(0, i) + cards + h.slice(i) : cards + h;
+  } catch (e) { return h; }
+};
 
 
 /* ---------------- Garmin polling ---------------- */

@@ -50,12 +50,12 @@ function statsHTML(a) {
 var LAP_T = { WARMUP: 'Warm up', ACTIVE: 'Run', INTERVAL: 'Run', RECOVERY: 'Recovery', REST: 'Rest', COOLDOWN: 'Cool down' };
 function lapRows(a) {
   var laps = a.g && a.g.id ? lapsFor(a.g.id) : null; if (!laps || !laps.length) return null;
-  var p = plannedRunOn(a.date), zz = _zonesAt7(a.date) || {}, steps = p && p.steps ? p.steps.filter(function (s) { return s.k === 'run' || s.k === 'rep'; }) : [];
-  var structured = laps.some(function (l) { return /RECOVERY|REST|WARMUP|COOLDOWN/.test(l.type || ''); }), n = 0, d0 = 0, t0 = 0;
+  var p = plannedRunOn(a.date, a.g && a.g.id), zz = _zonesAt7(a.date) || {}, steps = p && p.steps ? p.steps.filter(function (s) { return s.k === 'run' || s.k === 'rep'; }) : [];
+  var lg0 = logOf(a.date), ffA = E.footF(st(), a.date, lg0.xrun && a.g && String(lg0.xrun.gid) === String(a.g.id) ? 'xrun' : 'run'), structured = laps.some(function (l) { return /RECOVERY|REST|WARMUP|COOLDOWN/.test(l.type || ''); }), n = 0, d0 = 0, t0 = 0;
   return laps.map(function (l, i) {
     var typ = String(l.type || 'ACTIVE').toUpperCase(), run = /ACTIVE|INTERVAL/.test(typ);
     var zone = /WARMUP|COOLDOWN|RECOVERY|REST/.test(typ) ? (typ === 'RECOVERY' || typ === 'REST' ? null : 'E') : (steps.length ? (steps[Math.min(steps.length - 1, Math.max(0, (l.step != null ? l.step : i) - 1))] || steps[0]).z : null);
-    var tgt = p && zone && zz[zone] ? zz[zone] : null, pc = l.sp ? E.MI_M / l.sp : null;
+    var tgt = p && zone && zz[zone] ? zz[zone] : null, pc = l.sp ? E.MI_M / l.sp : null; if (tgt && ffA > 1) tgt = [Math.round(tgt[0] * ffA), Math.round(tgt[1] * ffA)];
     var r = { i: i, n: structured && run ? ++n : !structured ? ++n : null, type: structured ? LAP_T[typ] || phraseText(typ) : 'Lap', key: structured ? (run ? 'run' : typ.toLowerCase()) : 'run', l: l, pace: pc, tgt: tgt,
       ok: tgt && pc ? pc >= tgt[0] - (zone === 'E' ? 20 : 6) && pc <= tgt[1] + (zone === 'E' ? 20 : 6) : null, a: d0, b: d0 + l.d, ta: t0, tb: t0 + (l.t || 0) };
     d0 += l.d; t0 += l.t || 0; return r;
@@ -87,7 +87,7 @@ function lapsHTML(a) {
       (isOpen && det.length ? '<tr class="lapdet"><td></td><td colspan="5"><div class="lapgrid">' + det.map(function (d) { return '<span><small>' + d[0] + '</small><b>' + d[1] + '</b></span>'; }).join('') + '</div></td></tr>' : '');
   }).join('');
   var tt = rows.reduce(function (s, r) { return s + (r.l.t || 0); }, 0), td = rows.reduce(function (s, r) { return s + r.l.d; }, 0);
-  var p = plannedRunOn(a.date), done = rows.filter(function (r) { return r.ok != null && r.key === 'run'; }), hit = done.filter(function (r) { return r.ok; }).length;
+  var p = plannedRunOn(a.date, a.g && a.g.id), done = rows.filter(function (r) { return r.ok != null && r.key === 'run'; }), hit = done.filter(function (r) { return r.ok; }).length;
   var du = null; try { du = E.durability(rows.map(function (r) { return r.l; })); } catch (e) { du = null; }
   return '<section class="card lapcard">' + (p ? '<p class="small"><b>Planned:</b> ' + esc(p.title) + (done.length ? ' · ' + hit + ' of ' + done.length + ' run laps on target' : '') + '</p>' : '') + chips +
     '<div class="scroll"><table class="t fit laptab"><thead><tr><th class="num">#</th><th>Type</th><th class="num">Time</th><th class="num">Mi</th><th class="num">Pace</th><th class="num">HR</th></tr></thead><tbody>' + body +

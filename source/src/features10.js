@@ -160,7 +160,7 @@ function todayRank(el, txt) {
   if (/ greet /.test(c) || /pagehead/.test(c)) return 0;
   if (/ (herow|hero|venue|liftbub|restcard|crossbub|sess) /.test(c) || /YOUR PLAN STARTS/.test(t)) return 10;
   if (/ lv-/.test(c) || /MORNING READINESS|READINESS/.test(t.slice(0, 40))) return 20;
-  if (/HOW DID IT FEEL/.test(t.slice(0, 30))) return 22;
+  if (/HOW DID IT FEEL/.test(t.slice(0, 30)) || / footc /.test(c)) return 22;
   if (/ tipc /.test(c) && !/WANT A TIP|GOOD TO KNOW|NEW TO RUNNING/.test(t)) return 24;
   if (/ btns /.test(c) && /ADD A WORKOUT/.test(t)) return 25;
   if (/ (calrev|missed|postrace|rpt|awayc|banner|tipc|offer) /.test(c) || /A NEW WEEK STARTS|WEEKLY REPORT/.test(t.slice(0, 40))) return 30;

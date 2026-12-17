@@ -12,7 +12,7 @@ function keyExecutions(daysBack) {
     var laps = lapsFor(gid); if (!laps) continue;
     var day = dayOf(d), p = day && day.parts.filter(function (x) { return (x.type === 'speed' || x.type === 'long') && x.steps; })[0];
     if (!p) continue;
-    var ex = null; try { ex = E.execution(p, _zonesAt7(d), laps); } catch (e) { ex = null; }
+    var ex = null; try { ex = E.execution(p, _zonesAt7(d), laps, E.footF(st(), d, 'run')); } catch (e) { ex = null; }
     if (!ex) continue;
     var byZ = {}, hrZ = {}, zz = _zonesAt7(d) || {};
     ex.rows.forEach(function (r) {

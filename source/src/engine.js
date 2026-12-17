@@ -1839,7 +1839,7 @@ function analyze(plan, st, garmin) {
   var RPE_T = { T: 5, I: 7, M: 4, G: 4, H: 4 };   /* Garmin's effort scale: 2 easy, 3 moderate, 5 hard, 7 very hard */
   var fb = { T: [], I: [] };
   runs.forEach(function (r) {
-    if (r.ptype !== 'speed' || !r.rpe) return;
+    if (r.ptype !== 'speed' || !r.rpe || slippery(st, r.date)) return;   /* a hard-feeling tempo on snow or ice says nothing about your paces */
     var p = partOn(plan, r.date, 'speed');
     var z = mainZone(p);
     if (z !== 'T' && z !== 'I') return;
@@ -1918,7 +1918,7 @@ function lthrCheck(garmin, extra, st, vNow, garminLthr) {
   if (!garmin || !garmin.activities || !extra || !extra.laps || !(vNow > 0)) return out;
   var t0 = today(), tp = zones(vNow).T, tPace = (tp[0] + tp[1]) / 2, acts = {};
   garmin.activities.forEach(function (a) { if (a.id != null) acts[String(a.id)] = a; });
-  var lapsOn = function (date) { var r = []; Object.keys(extra.laps).forEach(function (k) { var v = extra.laps[k], a = acts[k]; if (v && v.date === date && a && a.run && !/treadmill/i.test(a.type || '')) r.push(v.laps || []); }); return r; };
+  var lapsOn = function (date) { var r = []; if (slippery(st, date)) return r; Object.keys(extra.laps).forEach(function (k) { var v = extra.laps[k], a = acts[k]; if (v && v.date === date && a && a.run && !/treadmill/i.test(a.type || '')) r.push(v.laps || []); }); return r; };
   var pc = function (l) { var sp = +l.gap || +l.sp; return sp > 0 ? MI_M / sp : null; };
   var ttDates = {};
   /* 1. races and time trials */
@@ -1940,7 +1940,7 @@ function lthrCheck(garmin, extra, st, vNow, garminLthr) {
   });
   /* 2. sustained tempo stretches */
   Object.keys(extra.laps).forEach(function (k) {
-    var v = extra.laps[k], a = acts[k]; if (!v || !a || !a.run || /treadmill/i.test(a.type || '') || ttDates[v.date] || diffD(v.date, t0) > 84 || v.date > t0) return;
+    var v = extra.laps[k], a = acts[k]; if (!v || !a || !a.run || /treadmill/i.test(a.type || '') || ttDates[v.date] || slippery(st, v.date) || diffD(v.date, t0) > 84 || v.date > t0) return;
     var hardBefore = false, ests = [];
     (v.laps || []).forEach(function (l) {
       var p = pc(l); if (!p || !(l.hr > 90) || /WARMUP|COOLDOWN|RECOVERY|REST/.test(l.type || '') || (+l.temp || 0) > 27) { hardBefore = hardBefore && !/RECOVERY|REST/.test(l.type || ''); return; }
@@ -2025,8 +2025,17 @@ function matchGarmin(st, plan, garmin) {
     list.forEach(function (a) {
       if (a.run) {
         var slot = slots.shift();
-        var p = plan ? partOn(plan, date) : null;
         var mi = round1((a.distM || 0) / MI_M), sec = Math.round(a.movS || a.durS || 0);
+        /* two runs planned: the watch run goes with the planned run closest to it in distance that isn't already matched */
+        var p = plan ? partOn(plan, date) : null;
+        if (plan && slot) {
+          var wk0 = weekOf(plan, date), dy0 = wk0 && dayAt(wk0, date), rps = dy0 ? dy0.parts.filter(isRun) : [];
+          if (rps.length > 1) {
+            var taken = ['run', 'xrun'].map(function (k) { var x = adds.filter(function (y) { return y.date === date && y.slot === k; })[0], r = x ? x.rec : l[k]; return r && r.pt; }).filter(Boolean);
+            var free = rps.filter(function (q) { return taken.indexOf(q.title) < 0; });
+            if (free.length) p = free.slice().sort(function (x, y) { return Math.abs((x.mi || 0) - mi) - Math.abs((y.mi || 0) - mi); })[0];
+          }
+        }
         if (!slot) {
           /* a third (or later) run that day: add it to the day's shorter run (usually a warm-up or easy jog, so the main
              workout's pace and splits stay clean) so every mile counts in your totals */
@@ -2037,7 +2046,7 @@ function matchGarmin(st, plan, garmin) {
           if (c.add) c.add.rec = merged; else adds.push({ date: date, slot: c.k, id: a.id, rec: merged });
           return;
         }
-        adds.push({ date: date, slot: slot, id: a.id, rec: { src: 'garmin', gid: a.id, ptype: a.race ? 'race' : (p ? p.type : 'easy'), mi: mi, sec: sec, hr: a.avgHR || null, maxhr: a.maxHR || null, te: a.te || null, name: a.name || '', rpe: a.rpe || null, feel: a.feel || null, seg: a.race && mi >= 1 ? { mi: mi, sec: sec, race: true } : null } });
+        adds.push({ date: date, slot: slot, id: a.id, rec: { src: 'garmin', gid: a.id, ptype: a.race ? 'race' : (p ? p.type : 'easy'), pt: p ? p.title : null, mi: mi, sec: sec, hr: a.avgHR || null, maxhr: a.maxHR || null, te: a.te || null, name: a.name || '', rpe: a.rpe || null, feel: a.feel || null, seg: a.race && mi >= 1 ? { mi: mi, sec: sec, race: true } : null } });
       } else if (a.strength) {
         if (!l.lift && !adds.some(function (x) { return x.date === date && x.slot === 'lift'; })) adds.push({ date: date, slot: 'lift', id: a.id, rec: { src: 'garmin', gid: a.id, key: null, min: Math.round((a.durS || 0) / 60), ex: {} } });
       } else {
@@ -2521,9 +2530,19 @@ function goalOdds(plan, an, ev, garminPred) {
   return { p: Math.round(clamp(p, 0.03, 0.95) * 100), garmin: gp || null, expected: Math.round(tExp), goal: g, vRace: round1(vExp), weeks: Math.round(diffD(today(), ev.date) / 7), tips: need };
 }
 
+/* Footing on outdoor runs (asked November to April). f: how much slower the same effort runs on it, a planning estimate:
+   snow and ice cost extra energy (the foot sinks or slips) and you rightly shorten your stride to stay upright. */
+var FOOTING = { clear: { f: 1, l: 'Clear' }, wet: { f: 1.02, l: 'Wet or slushy' }, packed: { f: 1.05, l: 'Packed snow' }, snow: { f: 1.1, l: 'Fresh snow' }, ice: { f: 1.12, l: 'Icy' }, mixed: { f: 1.12, l: 'Snow and ice' } };
+function footingOf(st, date, slot) { var x = (st && st.footing || {})[date + '|' + (slot || 'run')] || (st && st.footing || {})[date]; return x && FOOTING[x.k] ? x.k : null; }
+function footF(st, date, slot) { var k = footingOf(st, date, slot); return k ? FOOTING[k].f : 1; }
+function slippery(st, date) { return ['run', 'xrun'].some(function (s) { return footF(st, date, s) >= 1.05; }); }
+function winterMonth(date) { var m = +String(date).slice(5, 7); return m >= 11 || m <= 4; }
+
 /* How well a run matched the workout: laps carry the watch's workout step index */
-function execution(p, zz, laps) {
+function execution(p, zz, laps, ff) {
   if (!laps || !laps.length || !p || !p.steps) return null;
+  /* snow or ice: every target slows by the footing factor, so laps are judged against what the effort is worth on that surface */
+  if (zz && ff > 1) { var z2 = {}; Object.keys(zz).forEach(function (k) { var v = zz[k]; z2[k] = Array.isArray(v) && typeof v[0] === 'number' && k !== 'hr' ? [Math.round(v[0] * ff), Math.round(v[1] * ff)] : v; }); zz = z2; }
   var work = laps.filter(function (l) { return l.t > 20 && l.d > 50; });
   if (!work.length) return null;
   var rows = [], hitN = 0, tot = 0;
@@ -2539,7 +2558,7 @@ function execution(p, zz, laps) {
   var main = rows.filter(function (r) { return r.type !== 'WARMUP' && r.type !== 'COOLDOWN' && r.type !== 'RECOVERY' && r.type !== 'REST' && r.ok != null; });
   var fade = null;
   if (main.length >= 3) { var a = main.slice(0, Math.ceil(main.length / 2)), b = main.slice(Math.ceil(main.length / 2)); fade = Math.round(mean(b.map(function (r) { return r.pace; })) - mean(a.map(function (r) { return r.pace; }))); }
-  return { score: tot ? Math.round(hitN / tot * 100) : null, hit: hitN, of: tot, rows: rows, fade: fade, garmin: mean(work.filter(function (l) { return l.score != null; }).map(function (l) { return l.score; })) };
+  return { ff: ff > 1 ? ff : null, score: tot ? Math.round(hitN / tot * 100) : null, hit: hitN, of: tot, rows: rows, fade: fade, garmin: mean(work.filter(function (l) { return l.score != null; }).map(function (l) { return l.score; })) };
 }
 /* Durability: aerobic decoupling over a long run (pace per heartbeat, second half vs first) */
 function durability(laps) {
@@ -2627,7 +2646,7 @@ var api = {
   analyze: analyze, compliance: compliance, weekIntensity: weekIntensity, partKey: partKey, sessionAlternatives: sessionAlternatives, missedThisWeek: missedThisWeek, restDayOffer: restDayOffer, loadFocus: loadFocus, setWeekStart: setWeekStart, rotateProfile: rotateProfile, DOW_ABS: DOW_ABS, DOW_LONG_ABS: DOW_LONG_ABS, fitnessReadings: fitnessReadings, latestReading: latestReading, ltSpeedToPace: ltSpeedToPace, matchGarmin: matchGarmin, readiness: readiness, recommend: recommend, nutrition: nutrition, liftAdvice: liftAdvice,
   weekOf: weekOf, dayAt: dayAt, LADDER: LADDER, partOn: partOn, zonesFor: zonesFor, describe: describe, structure: structure, estMinutes: estMinutes, stepMiles: stepMiles,
   fitItems: fitItems, workoutFile: workoutFile, workoutFit: workoutFit, zipFiles: zipFiles, fitCrc: fitCrc, flattenSteps: flattenSteps,
-  loadMiles: loadMiles, vdotFromThreshold: vdotFromThreshold, vdotFromVo2: vdotFromVo2, hrZones: hrZones, hrAnchors: hrAnchors, lthrCheck: lthrCheck, rirOf: rirOf, e1rmSet: e1rmSet, bestE1: bestE1, loadFor: loadFor, liftNext: liftNext, liftV: liftV, LIFT_REL: LIFT_REL, effortGap: effortGap, gradeFactor: gradeFactor, weekTarget: weekTarget, hrZoneSet: hrZoneSet, checkinFor: checkinFor, maxHrSeen: maxHrSeen, weekStatuses: weekStatuses, liftRotation: liftRotation
+  loadMiles: loadMiles, vdotFromThreshold: vdotFromThreshold, vdotFromVo2: vdotFromVo2, hrZones: hrZones, hrAnchors: hrAnchors, lthrCheck: lthrCheck, rirOf: rirOf, e1rmSet: e1rmSet, bestE1: bestE1, loadFor: loadFor, liftNext: liftNext, liftV: liftV, LIFT_REL: LIFT_REL, effortGap: effortGap, FOOTING: FOOTING, footingOf: footingOf, footF: footF, slippery: slippery, winterMonth: winterMonth, gradeFactor: gradeFactor, weekTarget: weekTarget, hrZoneSet: hrZoneSet, checkinFor: checkinFor, maxHrSeen: maxHrSeen, weekStatuses: weekStatuses, liftRotation: liftRotation
 };
 /* Calendar shifts go through a review: st.calAck holds what you accepted per date ("day" / "eve" / "night",
    "none" for no shift, or "x:<type>" for a shift you chose not to plan around). With prefs.calAuto the

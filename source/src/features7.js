@@ -307,10 +307,10 @@ VIEWS.preview = function () {
 
 /* ---------- execution score and durability for a run ---------- */
 function lapsFor(gid) { var l = GX().laps && GX().laps[String(gid)]; return l ? l.laps : null; }
-function plannedRunOn(date) { var d = dayOf(date); return d ? d.parts.filter(function (p) { return E.isRun(p) && p.steps; })[0] : null; }
+function plannedRunOn(date, gid) { var l = logOf(date), slot = gid && l.xrun && String(l.xrun.gid) === String(gid) ? 'xrun' : 'run', p = runPartFor(date, slot); if (p && p.steps) return p; var d = dayOf(date); return d ? d.parts.filter(function (q) { return E.isRun(q) && q.steps; })[0] : null; }
 function executionCard(date, gid) {
   var laps = lapsFor(gid); if (!laps) return '';
-  var p = plannedRunOn(date), zz = _zonesAt7(date), ex = E.execution(p || { title: 'Splits', steps: [{ k: 'run', z: null }] }, p ? zz : null, laps), du = E.durability(laps);
+  var l0 = logOf(date), sl0 = l0.xrun && String(l0.xrun.gid) === String(gid) ? 'xrun' : 'run', p = plannedRunOn(date, gid), zz = _zonesAt7(date), ex = E.execution(p || { title: 'Splits', steps: [{ k: 'run', z: null }] }, p ? zz : null, laps, E.footF(st(), date, sl0)), du = E.durability(laps);
   if (!ex && !du) return '';
   var html = '<section class="card exec"><div class="spread"><h3>' + (p ? 'How it went' : 'Splits') + '</h3>' + (ex && ex.score != null ? '<span class="score ' + (ex.score >= 80 ? 'ok' : ex.score >= 50 ? 'mid' : 'low') + '">' + ex.score + '%</span>' : '') + '</div>';
   if (ex) {
