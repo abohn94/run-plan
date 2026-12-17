@@ -158,7 +158,7 @@ Object.assign(TABOF, { table: 'plan', planctl: 'plan', preview: 'plan', calrevie
 function todayRank(el, txt) {
   var c = ' ' + (el.className || '') + ' ', t = (txt || '').toUpperCase();
   if (/ greet /.test(c) || /pagehead/.test(c)) return 0;
-  if (/ (herow|hero|venue|liftbub|restcard|crossbub) /.test(c) || /YOUR PLAN STARTS/.test(t)) return 10;
+  if (/ (herow|hero|venue|liftbub|restcard|crossbub|sess) /.test(c) || /YOUR PLAN STARTS/.test(t)) return 10;
   if (/ lv-/.test(c) || /MORNING READINESS|READINESS/.test(t.slice(0, 40))) return 20;
   if (/HOW DID IT FEEL/.test(t.slice(0, 30))) return 22;
   if (/ tipc /.test(c) && !/WANT A TIP|GOOD TO KNOW|NEW TO RUNNING/.test(t)) return 24;
