@@ -1386,12 +1386,12 @@ input.i[data-dl] { padding-right: 40px; background-image: url("data:image/svg+xm
 .herocar { display: grid; gap: 8px; min-width: 0; }
 .hc-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 0 4px; }
 .hc-n { font-size: .78rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); min-width: 0; }
-.hc-stack { display: grid; padding-bottom: 24px; touch-action: pan-y; }
-.hc-slide { grid-area: 1 / 1; display: flex; min-width: 0; transform-origin: 50% 100%; transition: transform .28s cubic-bezier(.2,.8,.2,1), opacity .28s; will-change: transform; user-select: none; -webkit-user-select: none; }
+.hc-stack { display: grid; padding-right: 32px; touch-action: pan-y; }
+.hc-slide { grid-area: 1 / 1; display: flex; min-width: 0; transform-origin: 100% 50%; transition: transform .28s cubic-bezier(.2,.8,.2,1), opacity .28s; will-change: transform; user-select: none; -webkit-user-select: none; }
 .hc-slide > * { flex: 1; min-width: 0; margin: 0 !important; box-shadow: 0 6px 18px rgba(0,0,0,.35); -webkit-user-drag: none; }
-.hc-slide:not([data-pos="0"]) > * { filter: brightness(.8); outline: 1px solid rgba(255,255,255,.12); outline-offset: -1px; }
+.hc-slide:not([data-pos="0"]) > * { outline: 1px solid rgba(255,255,255,.18); outline-offset: -1px; box-shadow: inset -4px 0 0 var(--c, #8a8f98), 0 6px 18px rgba(0,0,0,.35); }
 .hc-slide:not([data-pos="0"]) > * > * { visibility: hidden; }
-.hc-slide[data-pos="2"] > * { filter: brightness(.55); }
+.hc-slide[data-pos="2"] > * { filter: brightness(.8); }
 .hc-dots { display: flex; justify-content: center; gap: 10px; }
 .hc-dot { width: 8px; height: 8px; padding: 0; border: 0; border-radius: 99px; background: var(--line, rgba(255,255,255,.25)); transition: width .2s; }
 .hc-dot.on { width: 22px; background: var(--ink); }
@@ -16869,7 +16869,7 @@ VIEWS.today = function () {
   } catch (e) { return h; }
 };
 /* the stack: the top card sits flat, the ones behind peek out below it, a bit smaller and dimmer */
-function hcStyle(pos, n) { var k = Math.min(pos, 2); return 'z-index:' + (n - pos) + ';transform:translateY(' + (k * 12) + 'px) scale(' + (1 - k * 0.06) + ');opacity:' + (pos > 2 ? 0 : 1) + ';' + (pos ? 'pointer-events:none;' : ''); }
+function hcStyle(pos, n) { var k = Math.min(pos, 2); return 'z-index:' + (n - pos) + ';transform:translateX(' + (k * 16) + 'px) scale(' + (1 - k * 0.06) + ');opacity:' + (pos > 2 ? 0 : 1) + ';' + (pos ? 'pointer-events:none;' : ''); }
 function hcLayout(car) {
   var n = +car.dataset.n, top = 0;
   [].forEach.call(car.querySelectorAll('.hc-slide'), function (el) { var pos = +el.dataset.pos; el.style.cssText = hcStyle(pos, n); if (pos) el.setAttribute('aria-hidden', 'true'); else { el.removeAttribute('aria-hidden'); top = +el.dataset.i; } });

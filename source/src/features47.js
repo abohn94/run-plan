@@ -25,7 +25,7 @@ VIEWS.today = function () {
   } catch (e) { return h; }
 };
 /* the stack: the top card sits flat, the ones behind peek out below it, a bit smaller and dimmer */
-function hcStyle(pos, n) { var k = Math.min(pos, 2); return 'z-index:' + (n - pos) + ';transform:translateY(' + (k * 12) + 'px) scale(' + (1 - k * 0.06) + ');opacity:' + (pos > 2 ? 0 : 1) + ';' + (pos ? 'pointer-events:none;' : ''); }
+function hcStyle(pos, n) { var k = Math.min(pos, 2); return 'z-index:' + (n - pos) + ';transform:translateX(' + (k * 16) + 'px) scale(' + (1 - k * 0.06) + ');opacity:' + (pos > 2 ? 0 : 1) + ';' + (pos ? 'pointer-events:none;' : ''); }
 function hcLayout(car) {
   var n = +car.dataset.n, top = 0;
   [].forEach.call(car.querySelectorAll('.hc-slide'), function (el) { var pos = +el.dataset.pos; el.style.cssText = hcStyle(pos, n); if (pos) el.setAttribute('aria-hidden', 'true'); else { el.removeAttribute('aria-hidden'); top = +el.dataset.i; } });
