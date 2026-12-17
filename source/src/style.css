@@ -1357,3 +1357,7 @@ input.i[data-dl] { padding-right: 40px; background-image: url("data:image/svg+xm
 .ltcnums { display: flex; gap: 18px; margin: 2px 0 4px; } .ltcnums span { display: grid; font-size: .72rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
 .ltcnums b { font-size: 1.4rem; color: var(--ink); letter-spacing: -.02em; text-transform: none; }
 .ttsplits { margin-top: 8px; } .ttsplits summary { cursor: pointer; color: var(--blue); font-weight: 700; } .ttsplits table { margin-top: 6px; } .ttsplits td, .ttsplits th { padding: 4px 6px; }
+/* step rows: the effort and HR go under the pace so the step name never gets squeezed into a column */
+.steps li { grid-template-columns: 10px minmax(5.5em, 1fr) auto; }
+.steps li .pc { white-space: normal; }
+.steps li .pc .muted { display: block; white-space: nowrap; font-size: .8rem; }
