@@ -11147,7 +11147,7 @@ function todayRank(el, txt) {
   if (/ greet /.test(c) || /pagehead/.test(c)) return 0;
   if (/ (herow|hero|venue|liftbub|restcard|crossbub|sess) /.test(c) || /YOUR PLAN STARTS/.test(t)) return 10;
   if (/ lv-/.test(c) || /MORNING READINESS|READINESS/.test(t.slice(0, 40))) return 20;
-  if (/HOW DID IT FEEL/.test(t.slice(0, 30)) || / footc /.test(c)) return 22;
+  if (/HOW DID IT FEEL/.test(t.slice(0, 30)) || / (footc|hydc) /.test(c)) return 22;
   if (/ tipc /.test(c) && !/WANT A TIP|GOOD TO KNOW|NEW TO RUNNING/.test(t)) return 24;
   if (/ btns /.test(c) && /ADD A WORKOUT/.test(t)) return 25;
   if (/ (calrev|missed|postrace|rpt|awayc|banner|tipc|offer) /.test(c) || /A NEW WEEK STARTS|WEEKLY REPORT/.test(t.slice(0, 40))) return 30;
@@ -11761,9 +11761,9 @@ function recapData(date, slot) {
   /* recovery prompts */
   var kg = +(st().profile || {}).weightKg || 0, hardRun = kind === 'speed' || kind === 'long' || kind === 'race' || (r.sec || 0) >= 75 * 60;
   var fuel = kg && (hardRun || (r.sec || 0) >= 45 * 60) ? { carb: Math.round(kg * (hardRun ? 1.0 : 0.6) / 5) * 5, pro: Math.round(kg * 0.3 / 5) * 5 } : null;
-  var sw = ((st().prefs || {}).sweat || []).slice(-1)[0], fluid = sw && r.sec ? Math.round(sw.ozh * r.sec / 3600 * 1.25) : null;
+  var sw = ((st().prefs || {}).sweat || []).slice(-1)[0], gsw = a ? hydSweat(a) : null, fluid = gsw ? hydPlan(gsw, a.drank || 0).lo : sw && r.sec ? Math.round(sw.ozh * r.sec / 3600 * 1.25) : null;
   var shin = hardRun && (st().profile || {}).injuryProne;
-  return { date: date, slot: slot, r: r, a: a, p: p, kind: kind, ex: ex, du: du, verdict: verdict, tone: tone, cmp: cmp, recs: recs, wk: wk, tmr: tmr, fuel: fuel, fluid: fluid, shin: shin, long: kind === 'long' || r.mi >= 10 };
+  return { date: date, slot: slot, r: r, a: a, p: p, kind: kind, ex: ex, du: du, verdict: verdict, tone: tone, cmp: cmp, recs: recs, wk: wk, tmr: tmr, fuel: fuel, fluid: fluid, gsw: gsw, shin: shin, long: kind === 'long' || r.mi >= 10 };
 }
 function rchip(arg, label, on) { return '<button type="button" class="chip" data-act="rcp" data-arg="' + jattr(arg) + '" aria-pressed="' + (!!on) + '">' + label + '</button>'; }
 function recapHTML(date, slot, inSheet) {
@@ -11789,7 +11789,7 @@ function recapHTML(date, slot, inSheet) {
     (R.long ? '<div class="tiny muted" style="margin-top:8px">Gels or fuel taken</div><div class="chips">' + [0, 1, 2, 3, 4, 5].map(function (n) { return rchip(Object.assign({ k: 'gels', v: n }, ar), n === 5 ? '5+' : n, r.gels === n); }).join('') + '</div>' : '') + '</div>';
   var tips = [];
   if (R.fuel) tips.push('Eat within an hour: about <b>' + R.fuel.carb + ' g carbs</b> and <b>' + R.fuel.pro + ' g protein</b>.');
-  if (R.fluid && R.fluid >= 12) tips.push('Drink about <b>' + R.fluid + ' oz</b> over the next few hours (from your sweat rate).');
+  if (R.fluid && R.fluid >= 12) tips.push('Drink about <b>' + R.fluid + ' oz</b> over the next few hours (' + (R.gsw ? 'Garmin estimates you lost ' + Math.round(R.gsw / 29.5735) + ' oz of sweat' : 'from your sweat rate') + ').');
   if (R.shin) tips.push('Do the <a href="#/shins">shin routine</a> tonight.');
   var tipH = tips.length ? '<ul class="plain small rc-tips">' + tips.map(function (t) { return '<li>' + t + '</li>'; }).join('') + '</ul>' : '';
   var more = (R.cmp ? '<details class="rc-more"><summary>Similar runs</summary><table class="t fit"><thead><tr><th>Date</th><th class="num">Miles</th><th class="num">Pace</th><th class="num">HR</th></tr></thead><tbody>' + R.cmp.rows.slice().reverse().map(function (x) { return '<tr><td>' + fmtD(x.date, { month: 'short', day: 'numeric' }) + '</td><td class="num">' + mi(x.mi) + '</td><td class="num">' + pace(x.pace) + '</td><td class="num">' + x.hr + '</td></tr>'; }).join('') + '<tr class="rc-now"><td>This run</td><td class="num">' + mi(r.mi) + '</td><td class="num">' + pace(r.sec / r.mi) + '</td><td class="num">' + (r.hr || '–') + '</td></tr></tbody></table></details>' : '') +
@@ -17037,6 +17037,61 @@ partDetail = function (x, date, w, zz, l, idx) {
   var l2 = Object.assign({}, l, { run: own, xrun: null });
   var h = _partDetail48(x, date, w, zz, l2, idx);
   return s === 'run' ? h : h.split(jattr({ sheet: 'run', date: date, slot: 'run' }).slice(1, -1)).join(jattr({ sheet: 'run', date: date, slot: s }).slice(1, -1));
+};
+
+/* ---------- rehydrate: after a workout, how much to drink, from Garmin's sweat-loss estimate ----------
+   Replace about 125–150% of the fluid lost over the next 2–4 hours (you keep producing urine as you drink, so 100% isn't enough);
+   sodium with it helps you hold on to it. Garmin's estimate comes from your weight, heart rate, time and temperature. */
+var OZ_ML = 29.5735;
+function hydSweat(a) {
+  if (!a) return null;
+  if (+a.sweat > 0) return +a.sweat;
+  var s = SERIES[String(a.id)]; if (s === undefined && a.run) { seriesFor(a.id, function (v) { if (v && v.sum && v.sum.waterEstimated && App.view === 'today') render(); }); return null; }
+  return s && s.sum && +s.sum.waterEstimated > 0 ? +s.sum.waterEstimated : null;
+}
+function hydPlan(sweatMl, drankMl) {
+  var net = Math.max(0, sweatMl - (drankMl || 0)), r2 = function (ml) { return Math.max(2, Math.round(ml / OZ_ML / 2) * 2); };
+  return { lost: Math.round(sweatMl / OZ_ML), drank: drankMl ? Math.round(drankMl / OZ_ML) : 0, net: Math.round(net / OZ_ML), lo: r2(net * 1.25), hi: r2(net * 1.5), salt: net >= 900 };
+}
+var HYD_NAME = function (a) { return a.run ? (/treadmill|indoor/i.test(a.type || '') ? 'Treadmill run' : 'Run') : a.strength ? 'Lift' : String(a.type || 'Workout').replace(/_/g, ' ').replace(/^./, function (c) { return c.toUpperCase(); }); };
+function hydToday() {
+  var g = Store.garmin; if (!g || !g.activities) return null;
+  var acts = g.activities.filter(function (a) { return a.date === App.today && (a.durS || 0) >= 600 && !/walking/.test(a.type || ''); });
+  var rows = [], sweat = 0, drank = 0;
+  acts.forEach(function (a) { var s = hydSweat(a); if (!s) return; rows.push({ a: a, s: s }); sweat += s; drank += +a.drank || 0; });
+  if (sweat < 200) return null;
+  return { rows: rows.sort(function (x, y) { return (x.a.start || '') < (y.a.start || '') ? -1 : 1; }), plan: hydPlan(sweat, drank), key: App.today + ':' + Math.round(sweat) };
+}
+function hydCardHTML(h) {
+  var p = h.plan, cup = function (oz) { var c = Math.round(oz / 8 * 2) / 2; return String(c).replace('.5', '½'); };
+  return '<section class="card hydc"><div class="eyebrow">Rehydrate</div><h3 style="margin-top:2px">Drink ' + p.lo + '–' + p.hi + ' oz over the next 2–4 hours</h3>' +
+    '<p class="small" style="margin:4px 0 0">Garmin estimates you sweated out about <b>' + p.lost + ' oz</b>' + (h.rows.length > 1 ? ' today (' + h.rows.map(function (x) { return HYD_NAME(x.a).toLowerCase() + ' ' + Math.round(x.s / OZ_ML) + ' oz'; }).join(', ') + ')' : '') + (p.drank ? ', and you drank ' + p.drank + ' oz during it' : '') + '. Replace about 1¼ to 1½ times that, since some of what you drink is lost as urine. That\'s about ' + cup(p.lo) + '–' + cup(p.hi) + ' cups.</p>' +
+    '<ul class="plain small" style="margin:8px 0 0">' +
+    '<li>Sip it over a few hours, not all at once. Water with your next meal counts.</li>' +
+    (p.salt ? '<li>That\'s a big loss: add sodium with it (an electrolyte drink, or a salty meal or snack) so you hold on to the fluid.</li>' : '<li>A normal meal has enough salt to help you hold on to it.</li>') +
+    '<li>Pale yellow urine means you\'re caught up.</li></ul>' +
+    '<div class="btns" style="margin-top:10px"><button class="btn sm" data-act="hyd-done" data-arg="' + jattr({ k: h.key }) + '">Done</button></div></section>';
+}
+ACTIONS['hyd-done'] = function (a) { Store.edit('seen', 'hyd:' + a.k, function (S) { S.seen = S.seen || {}; S.seen['hyd:' + a.k] = 1; }); toast('Nice. Keep sipping through the day'); };
+var _today49 = VIEWS.today;
+VIEWS.today = function () {
+  var h = _today49();
+  try {
+    var x = hydToday(); if (!x || (st().seen || {})['hyd:' + x.key]) return h;
+    var card = hydCardHTML(x), i = h.indexOf('<section class="card lv-');
+    return i > 0 ? h.slice(0, i) + card + h.slice(i) : h + card;
+  } catch (e) { return h; }
+};
+/* every run's page: the same advice for that run */
+var _activity49 = VIEWS.activity;
+VIEWS.activity = function () {
+  var h = _activity49();
+  try {
+    var a = actByKey(App.args[0]); if (!a || !a.g) return h;
+    var s = hydSweat(a.g); if (!s || s < 150) return h;
+    var p = hydPlan(s, a.g.drank || 0), line = '<div class="banner info small hydline"><b>Rehydrate:</b> about ' + p.lost + ' oz of sweat lost' + (p.drank ? ' (' + p.drank + ' oz drunk during)' : '') + '. Drink ' + p.lo + '–' + p.hi + ' oz over the 2–4 hours after' + (p.salt ? ', with some sodium' : '') + '.</div>';
+    var i = h.indexOf('<section class="card rreview"'); return i > 0 ? h.slice(0, i) + line + h.slice(i) : h + line;
+  } catch (e) { return h; }
 };
 
 

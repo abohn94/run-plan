@@ -95,9 +95,9 @@ function recapData(date, slot) {
   /* recovery prompts */
   var kg = +(st().profile || {}).weightKg || 0, hardRun = kind === 'speed' || kind === 'long' || kind === 'race' || (r.sec || 0) >= 75 * 60;
   var fuel = kg && (hardRun || (r.sec || 0) >= 45 * 60) ? { carb: Math.round(kg * (hardRun ? 1.0 : 0.6) / 5) * 5, pro: Math.round(kg * 0.3 / 5) * 5 } : null;
-  var sw = ((st().prefs || {}).sweat || []).slice(-1)[0], fluid = sw && r.sec ? Math.round(sw.ozh * r.sec / 3600 * 1.25) : null;
+  var sw = ((st().prefs || {}).sweat || []).slice(-1)[0], gsw = a ? hydSweat(a) : null, fluid = gsw ? hydPlan(gsw, a.drank || 0).lo : sw && r.sec ? Math.round(sw.ozh * r.sec / 3600 * 1.25) : null;
   var shin = hardRun && (st().profile || {}).injuryProne;
-  return { date: date, slot: slot, r: r, a: a, p: p, kind: kind, ex: ex, du: du, verdict: verdict, tone: tone, cmp: cmp, recs: recs, wk: wk, tmr: tmr, fuel: fuel, fluid: fluid, shin: shin, long: kind === 'long' || r.mi >= 10 };
+  return { date: date, slot: slot, r: r, a: a, p: p, kind: kind, ex: ex, du: du, verdict: verdict, tone: tone, cmp: cmp, recs: recs, wk: wk, tmr: tmr, fuel: fuel, fluid: fluid, gsw: gsw, shin: shin, long: kind === 'long' || r.mi >= 10 };
 }
 function rchip(arg, label, on) { return '<button type="button" class="chip" data-act="rcp" data-arg="' + jattr(arg) + '" aria-pressed="' + (!!on) + '">' + label + '</button>'; }
 function recapHTML(date, slot, inSheet) {
@@ -123,7 +123,7 @@ function recapHTML(date, slot, inSheet) {
     (R.long ? '<div class="tiny muted" style="margin-top:8px">Gels or fuel taken</div><div class="chips">' + [0, 1, 2, 3, 4, 5].map(function (n) { return rchip(Object.assign({ k: 'gels', v: n }, ar), n === 5 ? '5+' : n, r.gels === n); }).join('') + '</div>' : '') + '</div>';
   var tips = [];
   if (R.fuel) tips.push('Eat within an hour: about <b>' + R.fuel.carb + ' g carbs</b> and <b>' + R.fuel.pro + ' g protein</b>.');
-  if (R.fluid && R.fluid >= 12) tips.push('Drink about <b>' + R.fluid + ' oz</b> over the next few hours (from your sweat rate).');
+  if (R.fluid && R.fluid >= 12) tips.push('Drink about <b>' + R.fluid + ' oz</b> over the next few hours (' + (R.gsw ? 'Garmin estimates you lost ' + Math.round(R.gsw / 29.5735) + ' oz of sweat' : 'from your sweat rate') + ').');
   if (R.shin) tips.push('Do the <a href="#/shins">shin routine</a> tonight.');
   var tipH = tips.length ? '<ul class="plain small rc-tips">' + tips.map(function (t) { return '<li>' + t + '</li>'; }).join('') + '</ul>' : '';
   var more = (R.cmp ? '<details class="rc-more"><summary>Similar runs</summary><table class="t fit"><thead><tr><th>Date</th><th class="num">Miles</th><th class="num">Pace</th><th class="num">HR</th></tr></thead><tbody>' + R.cmp.rows.slice().reverse().map(function (x) { return '<tr><td>' + fmtD(x.date, { month: 'short', day: 'numeric' }) + '</td><td class="num">' + mi(x.mi) + '</td><td class="num">' + pace(x.pace) + '</td><td class="num">' + x.hr + '</td></tr>'; }).join('') + '<tr class="rc-now"><td>This run</td><td class="num">' + mi(r.mi) + '</td><td class="num">' + pace(r.sec / r.mi) + '</td><td class="num">' + (r.hr || '–') + '</td></tr></tbody></table></details>' : '') +
