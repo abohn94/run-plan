@@ -50,3 +50,49 @@ VIEWS.today = function () {
     var i = h.indexOf('<section class="card lv-'); return i > 0 ? h.slice(0, i) + cards + h.slice(i) : cards + h;
   } catch (e) { return h; }
 };
+
+/* ---------- two runs in a day: each one ticks off only the planned run it was ---------- */
+function samePart(a, b) { return a && b && a.type === b.type && a.title === b.title && (a.mi || 0) === (b.mi || 0); }
+var _partDone48 = partDone;
+partDone = function (date, p) {
+  if (!E.isRun(p)) return _partDone48(date, p);
+  var l = logOf(date); if (l.done) return true;
+  var d = dayOf(date), rs = d ? d.parts.filter(E.isRun) : [];
+  if (rs.length < 2) return _partDone48(date, p);
+  return ['run', 'xrun'].some(function (s) { return l[s] && samePart(runPartFor(date, s), p); });
+};
+/* watch runs logged before this fix on a two-run day: match them to the planned run closest in distance */
+function fixRunMatch() {
+  var logs = st().logs || {}, fixes = [];
+  Object.keys(logs).forEach(function (date) {
+    var d = dayOf(date), rs = d ? d.parts.filter(E.isRun) : []; if (rs.length < 2) return;
+    var taken = [];
+    ['run', 'xrun'].forEach(function (s) { var r = logs[date][s]; if (r && r.pt) taken.push(r.pt); });
+    ['run', 'xrun'].forEach(function (s) {
+      var r = logs[date][s]; if (!r || r.pt || r.skip || r.src !== 'garmin' || !(+r.mi > 0)) return;
+      var free = rs.filter(function (q) { return taken.indexOf(q.title) < 0; }); if (!free.length) return;
+      var p = free.slice().sort(function (x, y) { return Math.abs((x.mi || 0) - r.mi) - Math.abs((y.mi || 0) - r.mi); })[0];
+      taken.push(p.title); fixes.push({ date: date, s: s, pt: p.title, type: p.type });
+    });
+  });
+  if (!fixes.length) return false;
+  Store.editMany(fixes.map(function (f) { return ['logs', f.date]; }), function (S) { fixes.forEach(function (f) { var r = S.logs[f.date][f.s]; r.pt = f.pt; if (r.ptype !== 'race') r.ptype = f.type; }); });
+  return true;
+}
+var _applyG48 = applyGarmin;
+applyGarmin = function () { var r = _applyG48(); var m = false; try { m = fixRunMatch(); } catch (e) { m = false; } return r || m; };
+/* the session page: each planned run shows its own log and logs into its own slot */
+function runSlotFor(date, x) {
+  var l = logOf(date), hit = ['run', 'xrun'].filter(function (s) { return l[s] && samePart(runPartFor(date, s), x); })[0];
+  if (hit) return hit;
+  return !l.run ? 'run' : !l.xrun ? 'xrun' : 'run';
+}
+var _partDetail48 = partDetail;
+partDetail = function (x, date, w, zz, l, idx) {
+  var d = dayOf(date), rs = d ? d.parts.filter(E.isRun) : [];
+  if (!E.isRun(x) || rs.length < 2) return _partDetail48(x, date, w, zz, l, idx);
+  var s = runSlotFor(date, x), own = l[s] && samePart(runPartFor(date, s), x) ? l[s] : null;
+  var l2 = Object.assign({}, l, { run: own, xrun: null });
+  var h = _partDetail48(x, date, w, zz, l2, idx);
+  return s === 'run' ? h : h.split(jattr({ sheet: 'run', date: date, slot: 'run' }).slice(1, -1)).join(jattr({ sheet: 'run', date: date, slot: s }).slice(1, -1));
+};
