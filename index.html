@@ -1382,6 +1382,20 @@ input.i[data-dl] { padding-right: 40px; background-image: url("data:image/svg+xm
 .steps li { grid-template-columns: 10px minmax(5.5em, 1fr) auto; }
 .steps li .pc { white-space: normal; }
 .steps li .pc .muted { display: block; white-space: nowrap; font-size: .8rem; }
+/* Today: swipeable top card when the day has more than one workout */
+.herocar { display: grid; gap: 8px; min-width: 0; }
+.hc-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 0 4px; }
+.hc-n { font-size: .78rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); min-width: 0; }
+.hc-hint { font-size: .78rem; font-weight: 700; color: var(--muted); white-space: nowrap; }
+.hc-track { display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scrollbar-width: none; margin: 0 -16px; padding: 0 16px; scroll-padding: 0 16px; }
+.hc-track::-webkit-scrollbar { display: none; }
+.hc-slide { flex: 0 0 calc(100% - 26px); min-width: 0; scroll-snap-align: start; display: flex; }
+.hc-slide > * { flex: 1; min-width: 0; margin: 0 !important; }
+.hc-dots { display: flex; justify-content: center; gap: 8px; }
+.hc-dot { width: 8px; height: 8px; padding: 0; border: 0; border-radius: 99px; background: var(--line, rgba(255,255,255,.25)); transition: width .2s; }
+.hc-dot.on { width: 22px; background: var(--ink); }
+.hc-dot::after { content: ""; position: absolute; inset: -12px; }
+.hc-dot { position: relative; }
 
 </style>
 </head>
@@ -16826,6 +16840,45 @@ VIEWS.go = function () {
   setTimeout(function () { location.replace(location.href.split('#')[0] + to); }, 0);
   return '<div class="card small muted">Opening…</div>';
 };
+
+/* ---------- Today: every workout of the day in the big top card, swipe side to side ---------- */
+var _today47 = VIEWS.today;
+VIEWS.today = function () {
+  var h = _today47();
+  try {
+    var d = dayOf(App.today), parts = d ? d.parts.filter(function (p) { return p.type !== 'rest'; }) : [];
+    if (parts.length < 2) return h;
+    var tpl = document.createElement('template'); tpl.innerHTML = h;
+    var kids = [].slice.call(tpl.content.children);
+    var hero = kids.filter(function (e) { return /(^| )(herow|hero)( |$)/.test(e.className || ''); })[0];
+    if (!hero) return h;
+    /* the extra sessions were separate bubbles under the hero: they become slides */
+    kids.forEach(function (e) { if (e !== hero && /(^| )(sess|liftbub|crossbub)( |$)/.test(e.className || '')) e.remove(); });
+    var zz = zonesAt(App.today), n = parts.length;
+    var slides = parts.map(function (p, i) { if (i === 0) return hero.outerHTML; var b = document.createElement('div'); b.innerHTML = heroHTML(p, App.today, zz); [].forEach.call(b.querySelectorAll('.venue, .tipc'), function (v) { v.remove(); }); return b.innerHTML; });
+    var name = function (p) { return p.type === 'strength' ? 'Lift' : p.type === 'cross' ? 'Cross' : E.isRun(p) ? 'Run' : 'Workout'; };
+    var car = '<div class="herocar"><div class="hc-head"><span class="hc-n" id="hcN">1 of ' + n + ' · ' + esc(parts.map(name).join(' + ')) + '</span><span class="hc-hint">Swipe ‹ ›</span></div>' +
+      '<div class="hc-track" id="hcTrack">' + slides.map(function (s, i) { return '<div class="hc-slide" data-i="' + i + '">' + s + '</div>'; }).join('') + '</div>' +
+      '<div class="hc-dots" role="tablist">' + parts.map(function (p, i) { return '<button class="hc-dot' + (i ? '' : ' on') + '" data-hc="' + i + '" aria-label="' + esc(name(p) + ': ' + p.title) + '"></button>'; }).join('') + '</div></div>';
+    var box = document.createElement('div'); box.innerHTML = car;
+    hero.replaceWith(box.firstChild);
+    var out = document.createElement('div'); [].slice.call(tpl.content.children).forEach(function (e) { out.appendChild(e); });
+    return out.innerHTML;
+  } catch (e) { return h; }
+};
+function hcSync(tr) {
+  var w = tr.clientWidth || 1, i = Math.round(tr.scrollLeft / (tr.firstElementChild ? tr.firstElementChild.offsetWidth + 10 : w)), n = tr.children.length;
+  i = Math.max(0, Math.min(n - 1, i));
+  var car = tr.closest('.herocar'); if (!car) return;
+  [].forEach.call(car.querySelectorAll('.hc-dot'), function (b, k) { b.classList.toggle('on', k === i); });
+  var lab = car.querySelector('.hc-n'); if (lab) lab.textContent = lab.textContent.replace(/^\d+ of/, (i + 1) + ' of');
+}
+document.addEventListener('scroll', function (e) { var t = e.target; if (t && t.classList && t.classList.contains('hc-track')) hcSync(t); }, true);
+document.addEventListener('click', function (e) {
+  var b = e.target.closest && e.target.closest('.hc-dot'); if (!b) return;
+  var tr = b.closest('.herocar').querySelector('.hc-track'), s = tr.children[+b.dataset.hc];
+  if (s) tr.scrollTo({ left: s.offsetLeft - tr.firstElementChild.offsetLeft, behavior: 'smooth' });
+});
 
 
 /* ---------------- Garmin polling ---------------- */
