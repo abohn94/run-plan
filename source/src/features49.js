@@ -10,8 +10,10 @@ function hydSweat(a) {
 }
 function hydPlan(sweatMl, drankMl) {
   var net = Math.max(0, sweatMl - (drankMl || 0)), r2 = function (ml) { return Math.max(2, Math.round(ml / OZ_ML / 2) * 2); };
-  return { lost: Math.round(sweatMl / OZ_ML), drank: drankMl ? Math.round(drankMl / OZ_ML) : 0, net: Math.round(net / OZ_ML), lo: r2(net * 1.25), hi: r2(net * 1.5), salt: net >= 900 };
+  return { lost: Math.round(sweatMl / OZ_ML), drank: drankMl ? Math.round(drankMl / OZ_ML) : 0, net: Math.round(net / OZ_ML), lo: r2(net * 1.25), hi: r2(net * 1.5), salt: net >= 900,
+    lostMl: Math.round(sweatMl / 10) * 10, drankMl: drankMl ? Math.round(drankMl / 10) * 10 : 0, loMl: Math.round(net * 1.25 / 50) * 50, hiMl: Math.round(net * 1.5 / 50) * 50 };
 }
+function ozMl(oz, ml) { return oz + ' oz (' + ml.toLocaleString('en-US') + ' mL)'; }
 var HYD_NAME = function (a) { return a.run ? (/treadmill|indoor/i.test(a.type || '') ? 'Treadmill run' : 'Run') : a.strength ? 'Lift' : String(a.type || 'Workout').replace(/_/g, ' ').replace(/^./, function (c) { return c.toUpperCase(); }); };
 function hydToday() {
   var g = Store.garmin; if (!g || !g.activities) return null;
@@ -23,8 +25,8 @@ function hydToday() {
 }
 function hydCardHTML(h) {
   var p = h.plan, cup = function (oz) { var c = Math.round(oz / 8 * 2) / 2; return String(c).replace('.5', '½'); };
-  return '<section class="card hydc"><div class="eyebrow">Rehydrate</div><h3 style="margin-top:2px">Drink ' + p.lo + '–' + p.hi + ' oz over the next 2–4 hours</h3>' +
-    '<p class="small" style="margin:4px 0 0">Garmin estimates you sweated out about <b>' + p.lost + ' oz</b>' + (h.rows.length > 1 ? ' today (' + h.rows.map(function (x) { return HYD_NAME(x.a).toLowerCase() + ' ' + Math.round(x.s / OZ_ML) + ' oz'; }).join(', ') + ')' : '') + (p.drank ? ', and you drank ' + p.drank + ' oz during it' : '') + '. Replace about 1¼ to 1½ times that, since some of what you drink is lost as urine. That\'s about ' + cup(p.lo) + '–' + cup(p.hi) + ' cups.</p>' +
+  return '<section class="card hydc"><div class="eyebrow">Rehydrate</div><h3 style="margin-top:2px">Drink ' + p.lo + '–' + p.hi + ' oz (' + p.loMl.toLocaleString('en-US') + '–' + p.hiMl.toLocaleString('en-US') + ' mL) over the next 2–4 hours</h3>' +
+    '<p class="small" style="margin:4px 0 0">Garmin estimates you sweated out about <b>' + ozMl(p.lost, p.lostMl) + '</b>' + (h.rows.length > 1 ? ' today (' + h.rows.map(function (x) { return HYD_NAME(x.a).toLowerCase() + ' ' + ozMl(Math.round(x.s / OZ_ML), Math.round(x.s / 10) * 10); }).join(', ') + ')' : '') + (p.drank ? ', and you drank ' + ozMl(p.drank, p.drankMl) + ' during it' : '') + '. Replace about 1¼ to 1½ times that, since some of what you drink is lost as urine. That\'s about ' + cup(p.lo) + '–' + cup(p.hi) + ' cups.</p>' +
     '<ul class="plain small" style="margin:8px 0 0">' +
     '<li>Sip it over a few hours, not all at once. Water with your next meal counts.</li>' +
     (p.salt ? '<li>That\'s a big loss: add sodium with it (an electrolyte drink, or a salty meal or snack) so you hold on to the fluid.</li>' : '<li>A normal meal has enough salt to help you hold on to it.</li>') +
@@ -48,7 +50,7 @@ VIEWS.activity = function () {
   try {
     var a = actByKey(App.args[0]); if (!a || !a.g) return h;
     var s = hydSweat(a.g); if (!s || s < 150) return h;
-    var p = hydPlan(s, a.g.drank || 0), line = '<div class="banner info small hydline"><b>Rehydrate:</b> about ' + p.lost + ' oz of sweat lost' + (p.drank ? ' (' + p.drank + ' oz drunk during)' : '') + '. Drink ' + p.lo + '–' + p.hi + ' oz over the 2–4 hours after' + (p.salt ? ', with some sodium' : '') + '.</div>';
+    var p = hydPlan(s, a.g.drank || 0), line = '<div class="banner info small hydline"><b>Rehydrate:</b> about ' + ozMl(p.lost, p.lostMl) + ' of sweat lost' + (p.drank ? ' (' + ozMl(p.drank, p.drankMl) + ' drunk during)' : '') + '. Drink ' + p.lo + '–' + p.hi + ' oz (' + p.loMl.toLocaleString('en-US') + '–' + p.hiMl.toLocaleString('en-US') + ' mL) over the 2–4 hours after' + (p.salt ? ', with some sodium' : '') + '.</div>';
     var i = h.indexOf('<section class="card rreview"'); return i > 0 ? h.slice(0, i) + line + h.slice(i) : h + line;
   } catch (e) { return h; }
 };
