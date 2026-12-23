@@ -17172,11 +17172,18 @@ function autoSync(gap) {
 }
 /* first look after 12 seconds, then every 5: a sync usually lands in about 20-30 */
 pollGarmin = function (n) {
-  if (!n) { if (AS.on) return; AS.on = 1; AS.had = actIds(); }
+  if (!n) { if (AS.on) return; AS.on = 1; AS.end = 0; AS.t0 = Date.now() - 5000; AS.had = actIds(); }
   if (n > 20) { AS.on = 0; renderSyncChip(); return; }
   setTimeout(function () {
     Store.refreshGarmin().then(function (changed) {
-      if (!changed) { renderSyncChip('busy'); return pollGarmin(n + 1); }
+      if (!changed) {
+        /* nothing new at Garmin leaves the file untouched, so ask the job itself whether it has finished */
+        if (n < 3) { renderSyncChip('busy'); return pollGarmin(n + 1); }
+        return Store.lastRun().then(function (r) {
+          if (r && r.status === 'completed' && new Date(r.at).getTime() >= AS.t0) { if (AS.end) { AS.on = 0; renderSyncChip(); loadExtra(); return; } AS.end = 1; }
+          renderSyncChip('busy'); pollGarmin(n + 1);
+        });
+      }
       AS.on = 0; renderSyncChip();
       var fresh = Store.garmin.activities.filter(function (a) { return !AS.had[a.id] && !/walking/.test(a.type || ''); });
       if (fresh.length) toast(fresh.length === 1 ? 'Your ' + HYD_NAME(fresh[0]).toLowerCase() + ' just came in' : fresh.length + ' new workouts just came in');
