@@ -1298,7 +1298,7 @@ var ACTIONS = {
   profile: function (a) { Store.edit('profile', null, function (s) { Object.keys(a).forEach(function (k) { s.profile[k] = a[k]; }); }); toast('Plan rebuilt'); },
   method: function (a) { Store.edit('profile', null, function (s) { s.profile.method = a.key; }); toast(E.METHODS[a.key].name + ' — plan rebuilt'); },
   'coach-act': function (a) { coachAct(a); },
-  syncnow: function (a, b) { b.disabled = true; renderSyncChip('busy'); Store.syncNow().then(function () { toast('Sync started — new data in 1–3 minutes'); pollGarmin(0); }, function (e) { toast(e.message); renderSyncChip(); b.disabled = false; }); },
+  syncnow: function (a, b) { b.disabled = true; renderSyncChip('busy'); Store.syncNow().then(function () { toast('Syncing. New workouts show up in about 30 seconds'); pollGarmin(0); }, function (e) { toast(e.message); renderSyncChip(); b.disabled = false; }); },
   pull: function () { Store.pull(); },
   disconnect: function () { askUI({ title: 'Disconnect this device?', text: 'Your data stays in GitHub. You can reconnect any time.', ok: 'Disconnect', danger: true }).then(function (ok) { if (ok) { Store.disconnect(); render(); } }); },
   export: function (a) { exportData(a.kind); },
