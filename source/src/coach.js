@@ -147,10 +147,11 @@ function afterCheckin(c, rd, rec) {
 }
 
 /* Weekly review message for Monday mornings. */
-function weeklyReview(prev, done, plannedMi, actualMi, avgRd) {
+function weeklyReview(prev, done, plannedMi, actualMi, avgRd, holiday) {
   var pct = plannedMi ? Math.round(actualMi / plannedMi * 100) : 0;
   var s = 'Week ' + prev.n + ' review: ' + E.round1(actualMi) + ' of ' + E.round1(plannedMi) + ' planned miles (' + pct + '%), ' + done + (done === 1 ? ' training day' : ' training days') + ' completed.';
-  if (pct >= 90) s += ' Excellent consistency — that\'s what builds fitness.';
+  if (holiday && pct < 90) s += ' It was a holiday week, so that was expected and it doesn\'t count against you.';
+  else if (pct >= 90) s += ' Excellent consistency — that\'s what builds fitness.';
   else if (pct >= 70) s += ' Solid week. Consistency over perfection.';
   else if (pct > 0) s += ' A lighter week than planned. If life got in the way, tell me about upcoming busy days so the plan fits around them.';
   if (avgRd != null) s += ' Average readiness ' + Math.round(avgRd) + '/100.';

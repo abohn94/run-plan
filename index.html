@@ -2730,7 +2730,9 @@ var STATUS = {
     modified: { label: 'Niggle', m: 0.6, ramp: [0.7, 0.8, 0.9], text: 'Run only pain-free (2/10 or less). Speed work becomes easy running, no hills, and the gym switches to upper body and core. Do the shin routine daily.' },
     out: { label: 'Out', m: 0, ramp: [0.4, 0.6, 0.75, 0.9], text: 'No running. Walk on a treadmill 20–40 minutes if it is pain-free, lift upper body and core, and rehab daily. See a clinician if pain lasts, wakes you at night, or sits on one spot of bone.' } } },
   busy: { label: 'Busy', levels: {
-    light: { label: 'Busy week', m: 0.7, ramp: [], text: 'A lighter week to fit life in. Key runs stay, extras shrink.' } } }
+    light: { label: 'Busy week', m: 0.7, ramp: [], text: 'A lighter week to fit life in. Key runs stay, extras shrink.' },
+    /* the plan stays as it is; the week just isn't used to judge you or to size later weeks */
+    holiday: { label: 'Holiday week', m: 1, ramp: [], text: 'Your miles may come in low this week, and that\'s fine. It won\'t count against you or shrink later weeks.' } } }
 };
 
 /* Week status from explicit week marks plus life events that cover 3+ days of a week. */
@@ -2814,12 +2816,12 @@ function modLift(p, mod) {
 function adapt(plan, st, analysis) {
   var stat = weekStatuses(plan, st);
   var mult = multipliers(plan, stat);
-  var unavailable = {}, unavailAt = {}, arrAt = st.arrAt || {};
+  var unavailable = {}, unavailAt = {}, unavailNote = {}, arrAt = st.arrAt || {};
   (st.life || []).forEach(function (e) {
     if (!e.from || !e.to) return;
     if (e.kind === 'busy' || e.kind === 'travel' || (STATUS[e.kind] && diffD(e.from, e.to) < 2)) {
       var made = e.at ? Date.parse(e.at) : (parseInt(String(e.id || '').slice(0, 8), 36) || 0);
-      for (var d = e.from; d <= e.to; d = addD(d, 1)) { unavailable[d] = e.kind; unavailAt[d] = Math.max(unavailAt[d] || 0, made); }
+      for (var d = e.from; d <= e.to; d = addD(d, 1)) { unavailable[d] = e.kind; if (e.note) unavailNote[d] = e.note; unavailAt[d] = Math.max(unavailAt[d] || 0, made); }
     }
   });
   var moves = st.moves || {};
@@ -2919,7 +2921,7 @@ function adapt(plan, st, analysis) {
         /* sessions you moved onto this day yourself stay: your call beats the busy mark */
         var keep = d.parts.filter(function (p) { var k = p.akey || partKey(p.moved || d.date, p); return p.type !== 'rest' && arr[k] === d.date && (arrAt[k] || 0) > (unavailAt[d.date] || 0); });
         d.parts.forEach(function (p) { if (isRun(p) && p.type !== 'race' && keep.indexOf(p) < 0) queue.push({ p: p, from: d }); });
-        d.parts = keep.length ? keep : [restPart('Busy day', 'You marked this day as ' + (unavailable[d.date] === 'travel' ? 'travel' : 'busy') + '. Rest, or walk if you can.')];
+        d.parts = keep.length ? keep : [unavailNote[d.date] ? restPart('Day off', unavailNote[d.date] + '. No training planned: rest, or walk if you like.') : restPart('Busy day', 'You marked this day as ' + (unavailable[d.date] === 'travel' ? 'travel' : 'busy') + '. Rest, or walk if you can.')];
         d.blocked = unavailable[d.date]; if (keep.length) d.keptOnBusy = true;
       });
       var prio = { long: 0, race: 0, speed: 1, easy: 2, recovery: 3 };
@@ -3236,7 +3238,7 @@ function missedThisWeek(plan, st, date) {
 function restDayOffer(plan, st, garmin, date, rd) {
   var w = weekOf(plan, date); if (!w || !rd || !rd.factors) return null;
   var d = dayAt(w, date); if (!d) return null;
-  if (d.parts.some(function (p) { return p.type !== 'rest'; }) || (st.overrides || {})[date]) return null;
+  if (d.blocked || d.parts.some(function (p) { return p.type !== 'rest'; }) || (st.overrides || {})[date]) return null;   /* a day you took off stays off */
   if (rd.level !== 'green' || rd.score < 70) return null;
   if (st.profile && st.profile.focus === 'fitness') return null;   /* fitness mode: no extra run offers */
   var logs = st.logs || {}, acts = (garmin && garmin.activities) || [], idle = 0;
@@ -5378,10 +5380,11 @@ function afterCheckin(c, rd, rec) {
 }
 
 /* Weekly review message for Monday mornings. */
-function weeklyReview(prev, done, plannedMi, actualMi, avgRd) {
+function weeklyReview(prev, done, plannedMi, actualMi, avgRd, holiday) {
   var pct = plannedMi ? Math.round(actualMi / plannedMi * 100) : 0;
   var s = 'Week ' + prev.n + ' review: ' + E.round1(actualMi) + ' of ' + E.round1(plannedMi) + ' planned miles (' + pct + '%), ' + done + (done === 1 ? ' training day' : ' training days') + ' completed.';
-  if (pct >= 90) s += ' Excellent consistency — that\'s what builds fitness.';
+  if (holiday && pct < 90) s += ' It was a holiday week, so that was expected and it doesn\'t count against you.';
+  else if (pct >= 90) s += ' Excellent consistency — that\'s what builds fitness.';
   else if (pct >= 70) s += ' Solid week. Consistency over perfection.';
   else if (pct > 0) s += ' A lighter week than planned. If life got in the way, tell me about upcoming busy days so the plan fits around them.';
   if (avgRd != null) s += ' Average readiness ' + Math.round(avgRd) + '/100.';
@@ -5733,6 +5736,7 @@ VIEWS.plan = function () {
     '<div class="grid4"><div class="metric"><span>Planned</span><b>' + mi(w.tot.mi) + ' mi</b></div><div class="metric"><span>Logged</span><b>' + mi(act2) + ' mi</b></div><div class="metric"><span>Runs</span><b>' + w.tot.runs + '</b></div><div class="metric"><span>Gym</span><b>' + w.tot.lifts + '</b></div></div>' +
     (w.notes.length ? '<p class="small muted">' + w.notes.map(esc).join(' ') + '</p>' : '<p class="small muted">' + esc(w.phase.focus) + '</p>') +
     (mod ? '<div class="banner warn small"><b>' + esc(modTxt) + '.</b> ' + esc(mod.phase === 'compliance' ? 'Recent weeks came in under plan, so this week builds from what you actually ran instead of jumping back to the full plan. Hit these runs and next week grows again.' : mod.phase === 'status' ? E.STATUS[mod.kind].levels[mod.level].text : 'Miles are reduced while you rebuild. No catching up on missed runs.') + '</div>' : '') +
+    (((p.statusByWeek || {})[w.start] || {}).level === 'holiday' && !(mod && mod.phase === 'status') ? '<div class="banner info small"><b>Holiday week.</b> ' + esc(E.STATUS.busy.levels.holiday.text) + '</div>' : '') +
     (sel !== cur ? '<div class="btns"><a class="btn sm" href="#/plan/' + cur + '">Back to this week</a></div>' : '') + '</section>';
   if (typeof advCard === 'function') html += advCard(w);
   /* the days */
@@ -6123,7 +6127,7 @@ function weeklyReviewIfDue() {
   if ((Store.state.coach || []).some(function (m) { return m.tag === tag; })) return;
   var done = prev.days.filter(function (d) { return d.parts.some(function (x) { return x.type !== 'rest' && partDone(d.date, x); }); }).length;
   var rds = prev.days.map(function (d) { return E.readiness(Store.state, Store.garmin, d.date); }).filter(function (r) { return r.factors; }).map(function (r) { return r.score; });
-  var text = C.weeklyReview(prev, done, prev.tot.mi, weekActual(prev), rds.length ? E.mean(rds) : null);
+  var text = C.weeklyReview(prev, done, prev.tot.mi, weekActual(prev), rds.length ? E.mean(rds) : null, ((App.plan.statusByWeek || {})[prev.start] || {}).level === 'holiday');
   var id = uid();
   Store.edit('coach', id, function (s) { s.coach.push({ id: id, t: new Date().toISOString(), who: 'coach', text: text, tag: tag, actions: [] }); });
 }
@@ -14048,7 +14052,7 @@ function weeklyHTML(ws) {
   if (f.keys.length && f.keyDone === f.keys.length) good.unshift('Every key session done (' + f.keys.join(', ').toLowerCase() + ').');
   if (f.Z.low != null && f.Z.low >= 0.78) good.push('Easy running stayed easy: ' + Math.round(f.Z.low * 100) + '% of your time in zones 1–2.');
   /* opening */
-  var tone = pct == null ? 'Here\'s your week.' : pct >= 0.9 && !sig.length ? 'Strong week. You did the work and your body is handling it.' : pct >= 0.9 ? 'You got the work done. A couple of recovery signals need watching, which I\'ll cover below.' : pct >= 0.65 ? 'A solid week, even if not every session happened. Consistency over perfection.' : 'A lighter week than planned. That\'s okay: the plan rebuilds from what you actually ran, not what was written.';
+  var tone = pct == null ? 'Here\'s your week.' : pct < 0.9 && (((App.plan || {}).statusByWeek || {})[ws] || {}).level === 'holiday' ? 'A holiday week, so lighter miles were expected. It doesn\'t count against you or change what comes next.' : pct >= 0.9 && !sig.length ? 'Strong week. You did the work and your body is handling it.' : pct >= 0.9 ? 'You got the work done. A couple of recovery signals need watching, which I\'ll cover below.' : pct >= 0.65 ? 'A solid week, even if not every session happened. Consistency over perfection.' : 'A lighter week than planned. That\'s okay: the plan rebuilds from what you actually ran, not what was written.';
   var h = '<div class="pagehead"><div class="eyebrow">Week ' + (f.w ? f.w.n : '') + ' · ' + fmtD(ws, { month: 'short', day: 'numeric' }) + '–' + fmtD(f.we, { month: 'short', day: 'numeric' }) + '</div><h1>Weekly check-in</h1><p>' + esc(tone) + '</p></div>';
   /* the numbers */
   var tile = function (l, v, s) { return '<div class="tile"><span>' + l + '</span><b>' + v + '</b><em>' + s + '</em></div>'; };

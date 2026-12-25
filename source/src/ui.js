@@ -336,6 +336,7 @@ VIEWS.plan = function () {
     '<div class="grid4"><div class="metric"><span>Planned</span><b>' + mi(w.tot.mi) + ' mi</b></div><div class="metric"><span>Logged</span><b>' + mi(act2) + ' mi</b></div><div class="metric"><span>Runs</span><b>' + w.tot.runs + '</b></div><div class="metric"><span>Gym</span><b>' + w.tot.lifts + '</b></div></div>' +
     (w.notes.length ? '<p class="small muted">' + w.notes.map(esc).join(' ') + '</p>' : '<p class="small muted">' + esc(w.phase.focus) + '</p>') +
     (mod ? '<div class="banner warn small"><b>' + esc(modTxt) + '.</b> ' + esc(mod.phase === 'compliance' ? 'Recent weeks came in under plan, so this week builds from what you actually ran instead of jumping back to the full plan. Hit these runs and next week grows again.' : mod.phase === 'status' ? E.STATUS[mod.kind].levels[mod.level].text : 'Miles are reduced while you rebuild. No catching up on missed runs.') + '</div>' : '') +
+    (((p.statusByWeek || {})[w.start] || {}).level === 'holiday' && !(mod && mod.phase === 'status') ? '<div class="banner info small"><b>Holiday week.</b> ' + esc(E.STATUS.busy.levels.holiday.text) + '</div>' : '') +
     (sel !== cur ? '<div class="btns"><a class="btn sm" href="#/plan/' + cur + '">Back to this week</a></div>' : '') + '</section>';
   if (typeof advCard === 'function') html += advCard(w);
   /* the days */
@@ -726,7 +727,7 @@ function weeklyReviewIfDue() {
   if ((Store.state.coach || []).some(function (m) { return m.tag === tag; })) return;
   var done = prev.days.filter(function (d) { return d.parts.some(function (x) { return x.type !== 'rest' && partDone(d.date, x); }); }).length;
   var rds = prev.days.map(function (d) { return E.readiness(Store.state, Store.garmin, d.date); }).filter(function (r) { return r.factors; }).map(function (r) { return r.score; });
-  var text = C.weeklyReview(prev, done, prev.tot.mi, weekActual(prev), rds.length ? E.mean(rds) : null);
+  var text = C.weeklyReview(prev, done, prev.tot.mi, weekActual(prev), rds.length ? E.mean(rds) : null, ((App.plan.statusByWeek || {})[prev.start] || {}).level === 'holiday');
   var id = uid();
   Store.edit('coach', id, function (s) { s.coach.push({ id: id, t: new Date().toISOString(), who: 'coach', text: text, tag: tag, actions: [] }); });
 }

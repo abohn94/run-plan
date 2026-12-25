@@ -1106,7 +1106,9 @@ var STATUS = {
     modified: { label: 'Niggle', m: 0.6, ramp: [0.7, 0.8, 0.9], text: 'Run only pain-free (2/10 or less). Speed work becomes easy running, no hills, and the gym switches to upper body and core. Do the shin routine daily.' },
     out: { label: 'Out', m: 0, ramp: [0.4, 0.6, 0.75, 0.9], text: 'No running. Walk on a treadmill 20–40 minutes if it is pain-free, lift upper body and core, and rehab daily. See a clinician if pain lasts, wakes you at night, or sits on one spot of bone.' } } },
   busy: { label: 'Busy', levels: {
-    light: { label: 'Busy week', m: 0.7, ramp: [], text: 'A lighter week to fit life in. Key runs stay, extras shrink.' } } }
+    light: { label: 'Busy week', m: 0.7, ramp: [], text: 'A lighter week to fit life in. Key runs stay, extras shrink.' },
+    /* the plan stays as it is; the week just isn't used to judge you or to size later weeks */
+    holiday: { label: 'Holiday week', m: 1, ramp: [], text: 'Your miles may come in low this week, and that\'s fine. It won\'t count against you or shrink later weeks.' } } }
 };
 
 /* Week status from explicit week marks plus life events that cover 3+ days of a week. */
@@ -1190,12 +1192,12 @@ function modLift(p, mod) {
 function adapt(plan, st, analysis) {
   var stat = weekStatuses(plan, st);
   var mult = multipliers(plan, stat);
-  var unavailable = {}, unavailAt = {}, arrAt = st.arrAt || {};
+  var unavailable = {}, unavailAt = {}, unavailNote = {}, arrAt = st.arrAt || {};
   (st.life || []).forEach(function (e) {
     if (!e.from || !e.to) return;
     if (e.kind === 'busy' || e.kind === 'travel' || (STATUS[e.kind] && diffD(e.from, e.to) < 2)) {
       var made = e.at ? Date.parse(e.at) : (parseInt(String(e.id || '').slice(0, 8), 36) || 0);
-      for (var d = e.from; d <= e.to; d = addD(d, 1)) { unavailable[d] = e.kind; unavailAt[d] = Math.max(unavailAt[d] || 0, made); }
+      for (var d = e.from; d <= e.to; d = addD(d, 1)) { unavailable[d] = e.kind; if (e.note) unavailNote[d] = e.note; unavailAt[d] = Math.max(unavailAt[d] || 0, made); }
     }
   });
   var moves = st.moves || {};
@@ -1295,7 +1297,7 @@ function adapt(plan, st, analysis) {
         /* sessions you moved onto this day yourself stay: your call beats the busy mark */
         var keep = d.parts.filter(function (p) { var k = p.akey || partKey(p.moved || d.date, p); return p.type !== 'rest' && arr[k] === d.date && (arrAt[k] || 0) > (unavailAt[d.date] || 0); });
         d.parts.forEach(function (p) { if (isRun(p) && p.type !== 'race' && keep.indexOf(p) < 0) queue.push({ p: p, from: d }); });
-        d.parts = keep.length ? keep : [restPart('Busy day', 'You marked this day as ' + (unavailable[d.date] === 'travel' ? 'travel' : 'busy') + '. Rest, or walk if you can.')];
+        d.parts = keep.length ? keep : [unavailNote[d.date] ? restPart('Day off', unavailNote[d.date] + '. No training planned: rest, or walk if you like.') : restPart('Busy day', 'You marked this day as ' + (unavailable[d.date] === 'travel' ? 'travel' : 'busy') + '. Rest, or walk if you can.')];
         d.blocked = unavailable[d.date]; if (keep.length) d.keptOnBusy = true;
       });
       var prio = { long: 0, race: 0, speed: 1, easy: 2, recovery: 3 };
@@ -1612,7 +1614,7 @@ function missedThisWeek(plan, st, date) {
 function restDayOffer(plan, st, garmin, date, rd) {
   var w = weekOf(plan, date); if (!w || !rd || !rd.factors) return null;
   var d = dayAt(w, date); if (!d) return null;
-  if (d.parts.some(function (p) { return p.type !== 'rest'; }) || (st.overrides || {})[date]) return null;
+  if (d.blocked || d.parts.some(function (p) { return p.type !== 'rest'; }) || (st.overrides || {})[date]) return null;   /* a day you took off stays off */
   if (rd.level !== 'green' || rd.score < 70) return null;
   if (st.profile && st.profile.focus === 'fitness') return null;   /* fitness mode: no extra run offers */
   var logs = st.logs || {}, acts = (garmin && garmin.activities) || [], idle = 0;
