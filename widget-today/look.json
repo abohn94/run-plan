@@ -1,7 +1,0 @@
-{"level": 3, "use": "personal", "core": "today's date; daily check-in first (open it, tick done); then Run and Lift buttons that open today's run or lift to start or continue logging; rest-day prehab button that opens the shin routine", "asked": "none", "theme": null, "manner": null, "build": "bike",
- "ideas": [
-  {"name": "Morning lane", "body": "keys: a check-in step, then 3 tiles Run, Lift, Prehab", "move": "keys", "holds": "a lit step marker shows check-in done or not; tiles open sessions", "own": false, "ground": "#10141B, #1A212C, #5BD49A, twin #0B0E13", "rows": "tile with icon and word", "fit": 5},
-  {"name": "Two-step track", "body": "level: a 2-segment bar, check-in then train", "move": "lane", "holds": "segment 1 fills when checked in", "own": false, "ground": "#0F1720, #1B2735, #7CC4FF, twin #0A1017", "rows": "buttons under the bar", "fit": 4},
-  {"name": "Day tag", "body": "split: date tag over 2 bands, check-in and training", "move": "split", "holds": "band colors show which step is next", "own": false, "ground": "#141218, #221F28, #FFB86B, twin #0E0C11", "rows": "band with words", "fit": 3},
-  {"name": "Plain today", "body": "type and 1 box: the date, the next step, its button", "move": "symbol", "holds": "big word names the next step", "own": false, "ground": "#111418, #1C2127, #8FD3B6, twin #0B0D10", "rows": "one box", "fit": 4, "calm": true}
- ]}
