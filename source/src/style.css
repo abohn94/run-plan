@@ -1377,3 +1377,16 @@ input.i[data-dl] { padding-right: 40px; background-image: url("data:image/svg+xm
 .hc-dot::after { content: ""; position: absolute; inset: -14px -4px; }
 .hc-dot { position: relative; }
 .footc .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+/* calf care */
+.calfc .btns, .calfc .chips { margin-top: 10px; } .calfc h3 { margin: 0; } .calfc > .tiny { display: inline-block; margin-top: 12px; } .calfq { margin-top: 14px; } .calfside { margin-top: 8px; }
+.calfx { min-width: 40px; margin: -6px -6px -6px 0; }
+.chip[data-act="calf-say"] { flex: 1 1 auto; justify-content: center; }
+.calfbar { height: 6px; border-radius: 3px; background: var(--card2); overflow: hidden; margin: 12px 0 4px; } .calfbar i { display: block; height: 100%; background: var(--green); border-radius: 3px; }
+.calfstep { text-align: center; padding: 18px 0; display: grid; gap: 8px; justify-items: center; align-content: center; min-height: 270px; } .calfdose { font-weight: 800; color: var(--green); margin: 0; font-size: 1.1rem; }
+.calfclock { font-size: 3.2rem; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.calfnav .btn { flex: 1; }
+.calfdots { display: flex; justify-content: space-between; margin-top: 10px; } .calfdots span { display: grid; justify-items: center; gap: 4px; } .calfdots i, .calfkey i { width: 14px; height: 14px; border-radius: 50%; background: var(--card2); display: block; } .calfdots small { color: var(--muted); font-size: .7rem; border-bottom: 2px solid transparent; } .calfdots .ran small { border-color: var(--muted); }
+.calfkey { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 10px; } .calfkey span { display: inline-flex; align-items: center; gap: 5px; } .calfkey i { width: 9px; height: 9px; }
+.calfdots .loose i, .calfkey .loose i { background: var(--green); } .calfdots .tight i, .calfkey .tight i { background: #e8c14a; } .calfdots .sore i, .calfkey .sore i { background: #f0883e; } .calfdots .hurt i, .calfkey .hurt i { background: var(--danger); }
+.linkb { background: none; border: 0; padding: 0; font: inherit; color: var(--blue); text-decoration: underline; cursor: pointer; }
+.stack > .card > .calfq:first-child { margin-top: 0; margin-bottom: 10px; }
