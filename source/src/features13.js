@@ -51,7 +51,7 @@ function recapData(date, slot) {
   }
   /* similar runs: the same kind, a similar distance, the last 120 days */
   var sim = [], cmp = null;
-  if (a && r.hr && !(p && p.timed) && !E.slippery(st(), date)) {
+  if (a && r.hr && !(p && p.timed) && !E.slippery(st(), date) && !hrFixBig(hrFixOf(a.id))) {
     sim = classedRuns().filter(function (x) { return x.date < date && E.diffD(x.date, date) <= 120 && x.cls === cls && x.a.avgHR && Math.abs(x.r.mi - r.mi) <= Math.max(1, r.mi * 0.35); }).slice(-3);
     var me = speedOf(a);
     if (sim.length && me) {

@@ -11721,7 +11721,7 @@ function recapData(date, slot) {
   }
   /* similar runs: the same kind, a similar distance, the last 120 days */
   var sim = [], cmp = null;
-  if (a && r.hr && !(p && p.timed) && !E.slippery(st(), date)) {
+  if (a && r.hr && !(p && p.timed) && !E.slippery(st(), date) && !hrFixBig(hrFixOf(a.id))) {
     sim = classedRuns().filter(function (x) { return x.date < date && E.diffD(x.date, date) <= 120 && x.cls === cls && x.a.avgHR && Math.abs(x.r.mi - r.mi) <= Math.max(1, r.mi * 0.35); }).slice(-3);
     var me = speedOf(a);
     if (sim.length && me) {
@@ -17112,10 +17112,26 @@ function hrFixSeries(id, f) {
   s.sum = Object.assign({}, s._hr0.sum || {}, { averageHR: f.avg, maxHR: f.max });
   if (s.sum.hrZ && f.z) s.sum.hrZ = s.sum.hrZ.map(function (z) { return Object.assign({}, z, { s: f.z[z.z - 1] }); });
 }
+function hrFixBig(f) { return !!f && f.was && Math.abs(f.was.avg - f.avg) >= 10; }
+/* a badly misread run in the last few days also throws off Garmin's own recovery time, load and status */
+function hrFixRecent(date) { var F = st().hrFix || {}; return Object.keys(F).map(function (k) { return F[k]; }).filter(function (f) { return !f.off && hrFixBig(f) && f.date <= date && E.diffD(f.date, date) <= 6; }).pop() || null; }
+var _recoveryLeft50 = recoveryLeft;
+recoveryLeft = function (date) { return hrFixRecent(date) ? null : _recoveryLeft50(date); };
+var _tsHTML50 = trainingStatusHTML;
+trainingStatusHTML = function (date) {
+  var h = _tsHTML50(date), f = hrFixRecent(date); if (!h || !f) return h;
+  var i = h.lastIndexOf('</div>');
+  return h.slice(0, i) + '<p class="tiny muted" style="margin:6px 2px 0"><b>Don\'t go by these for now.</b> Garmin worked out its load, status and recovery time from the false heart rate on ' + fmtD(f.date, { weekday: 'short', month: 'short', day: 'numeric' }) + ' (' + f.was.max + ' bpm). Your plan doesn\'t use them.</p>' + h.slice(i);
+};
 function applyHrFix() {
   var F = st().hrFix || {}, x = GX();
   Object.keys(F).forEach(function (id) {
-    var f = F[id], a = actById(id);
+    var f = F[id], a = actById(id), V = Store.garmin && Store.garmin.fitness && Store.garmin.fitness.vo2;
+    /* Garmin works VO2 max out from heart rate, so a reading from a badly misread run isn't used for your paces */
+    if (a && hrFixBig(f)) {
+      if (a._vo0 === undefined) { a._vo0 = a.vo2 || null; a._vf0 = (V && V[f.date]) || null; }
+      if (f.off) { if (a._vo0) a.vo2 = a._vo0; if (V && a._vf0) V[f.date] = a._vf0; } else { delete a.vo2; if (V) delete V[f.date]; }
+    }
     if (a) { a.avgHR = f.off ? f.was.avg : f.avg; a.maxHR = f.off ? f.was.max : f.max; }
     var L = x.laps && x.laps[id] && x.laps[id].laps;
     if (L) L.forEach(function (l, i) { if (!f.laps || f.laps[i] === undefined) return; if (l._hr0 === undefined) l._hr0 = l.hr; l.hr = f.off ? l._hr0 : f.laps[i]; });
@@ -17149,7 +17165,7 @@ ACTIONS['hrfix'] = function (a) {
 function hrFixCard(id, f) {
   var t = function (s) { return E.clock(Math.round(s)); };
   return '<section class="card hrfixc"><div class="eyebrow">Heart rate</div><h3 style="margin-top:2px">' + (f.off ? 'Using the watch\'s reading as is' : 'Misread left out') + '</h3><p class="small muted" style="margin:4px 0 0">' +
-    (f.off ? 'The stretch from ' + t(f.from) + ' to ' + t(f.to) + ' looks like a wrist misread, but it\'s being counted.' : 'The stretch from ' + t(f.from) + ' to ' + t(f.to) + ' isn\'t counted. Average without it: <b>' + f.avg + ' bpm</b> (the watch said ' + f.was.avg + '), top <b>' + f.max + '</b> (the watch said ' + f.was.max + ').') +
+    (f.off ? 'The stretch from ' + t(f.from) + ' to ' + t(f.to) + ' looks like a misread, but it\'s being counted.' : 'The stretch from ' + t(f.from) + ' to ' + t(f.to) + ' isn\'t counted. Average without it: <b>' + f.avg + ' bpm</b> (the watch said ' + f.was.avg + '), top <b>' + f.max + '</b> (the watch said ' + f.was.max + ').') +
     '</p><div class="btns" style="margin-top:10px"><button class="btn sm ghost" data-act="hrfix" data-arg="' + jattr({ id: String(id), off: f.off ? 0 : 1 }) + '">' + (f.off ? 'Leave it out' : 'Count it anyway') + '</button></div></section>';
 }
 var _activity50 = VIEWS.activity;
