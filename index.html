@@ -2571,6 +2571,12 @@ function buildWeek(w, idx, weeks, prof, method, others, lastLongs) {
     var ez = cand.slice(0, runs >= 4 && raceIdx >= 5 ? 2 : 1);
     var each = clamp(Math.round((m - (sd != null ? 4 : 0) - 2) / Math.max(1, ez.length)), 3, w.dist.key === 'full' ? 6 : 5);
     ez.forEach(function (d) { days[d].parts.push(easyPart('Easy run', each, 'easy', zz)); });
+    /* never two full rest days in a row before a half or a marathon: a short easy run three days out, paid for by the earlier one */
+    var d3 = raceIdx - 3;
+    if (sd != null && d3 >= 0 && (w.dist.key === 'half' || w.dist.key === 'full') && runs >= 3 && !prof.runWalk && method.key === 'balanced' && !days[d3].parts.length && (!prof.avail || prof.avail[d3])) {
+      ez.forEach(function (d) { days[d].parts = [easyPart('Easy run', Math.max(3, each - 2), 'easy', zz)]; });
+      days[d3].parts.push(easyPart('Easy run', 3, 'easy', zz, 'Short and very easy. It keeps your legs feeling normal. Tomorrow is full rest.'));
+    }
     if (raceIdx - 1 >= 0) days[raceIdx - 1].parts.push(easyPart('Shakeout', 2, 'easy', zz, '15–20 minutes very easy with 4 relaxed strides. Lay out your gear tonight.'));
     if (raceIdx + 1 < 7 && !days[raceIdx + 1].parts.length) days[raceIdx + 1].parts.push(restPart('Recovery day', 'Walk, stretch, eat well. No running today.'));
     if (lifts && raceIdx >= 5) days[0].parts.push(liftPart('A', 3, w, 'Light session early in race week. Half the sets, easy loads, no jumps.'));
@@ -2587,6 +2593,8 @@ function buildWeek(w, idx, weeks, prof, method, others, lastLongs) {
       var sess = qualityFor({ phase: w.phase.key === 'maint' ? 'base' : w.phase.key, qi: w.qi, dist: w.dist, method: method, cut: w.cut, firstBlock: w.firstBlock && w.phase.key !== 'maint', slot: qn, tt: ttWeek, tuneup: tuneup, check: check });
       var mixK = method.ctl && method.ctl.mix, swap = mixK && MIX_SWAP[mixK];
       if (swap && sess && swap[sess.key] && w.phase.key !== 'race' && w.phase.key !== 'taper' && !(w.phase.key === 'spec' && /goal/.test(sess.key))) sess = swap[sess.key]();
+      /* the marathon block's threshold repeats go past what the first threshold block reached (3 x 2 mi) */
+      if (sess && sess.key === 'cruise' && qn === 0 && w.phase.key === 'spec' && !w.cut && w.dist.key === 'full' && method.key === 'balanced' && m >= 40) sess = w.qi >= 5 ? SESS.cruise(4, 2, 120) : SESS.cruise(3, 2, 90);
       if (!sess) { lay.roles[d] = lay.roles[d].map(function (r) { return /^quality/.test(r) ? 'easy' : r; }); return; }
       var p = mkQuality(w, sess, qMiles, zz);
       days[d].parts.push(p); qParts.push(p); used += p.mi;
@@ -2618,6 +2626,18 @@ function buildWeek(w, idx, weeks, prof, method, others, lastLongs) {
       var rec = weights[j] < 1;
       days[d].parts.push(easyPart(rec ? 'Recovery run' : 'Easy run', mi, rec ? 'recovery' : 'easy', zz));
     });
+    /* marathon block: one midweek easy run grows into a medium-long run, taking its miles from the day before the long run */
+    if (mlrDay == null && w.dist.key === 'full' && /^(thr|spec)$/.test(w.phase.key) && !w.cut && method.key === 'balanced' && !prof.runWalk && m >= 40 && easyDays.length >= 2) {
+      var eve = wrap(lay.longDay - 1), er = function (d) { return days[d].parts.filter(function (p) { return p.type === 'easy' && p.role === 'easy'; })[0]; };
+      var midD = easyDays.filter(function (d) { return d !== eve && er(d); })[0], giver = easyDays.indexOf(eve) >= 0 ? er(eve) : null;
+      if (midD != null && giver) {
+        var midP = er(midD), cap = w.phase.key === 'thr' ? clamp(8 + w.phIdx, 9, 11) : 11, take = Math.min(giver.mi - 4, Math.min(cap, Math.round(longMi * 0.7)) - midP.mi);
+        if (take > 0 && midP.mi + take >= 8) {
+          giver.mi -= take; giver.steps = [run(giver.mi, 'E')]; giver.note = 'Short and conversational, so your legs are fresh for tomorrow\'s long run.';
+          midP.mi += take; midP.steps = [run(midP.mi, 'E')]; midP.role = 'mlr'; midP.title = 'Medium-long run'; midP.note = 'A longer midweek run, all easy. It builds endurance without making the long run longer.' + (midP.mi >= 10 ? ' Bring water, and a gel if you\'ll be out over 75 minutes.' : '');
+        }
+      }
+    }
     /* tune-up races (B/C events) replace that day's run */
     others.forEach(function (e) {
       if (e.date < w.start || e.date > w.end) return;
