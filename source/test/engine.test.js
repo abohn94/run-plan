@@ -24,6 +24,9 @@ p.weeks.forEach(w => w.days.forEach(d => d.parts.forEach(x => { if (E.isRun(x)) 
 { const q = E.generate(JSON.parse(JSON.stringify(seed)));
   q.weeks.filter(w => w.phase.key === 'race').forEach(w => { const r = w.days.findIndex(d => d.parts.some(x => x.type === 'race')); if (r >= 4) ok(!(!w.days[r - 2].parts.some(E.isRun) && !w.days[r - 3].parts.some(E.isRun)), 'two rest days before race wk' + w.n); }); 
   q.weeks.forEach(w => w.days.forEach(d => d.parts.forEach(x => { if (x.role === 'mlr') ok(x.mi >= 8 && x.mi <= 15 && x.steps[0].mi === x.mi, 'mlr ' + w.n + ' ' + x.mi); }))); }
+// a holiday week right before a sick week doesn't make the sickness look two weeks long
+{ const s2 = JSON.parse(JSON.stringify(seed)), q = E.generate(s2), k = q.weeks.findIndex(w => w.start >= E.today()) + 1; s2.status = { [q.weeks[k].start]: { kind: 'busy', level: 'holiday' } }; s2.life = [{ id: 'x', kind: 'sick', level: 'mild', from: E.addD(q.weeks[k + 1].start, 3), to: E.addD(q.weeks[k + 1].start, 6) }];
+  E.adapt(q, s2, E.analyze(q, s2, null)); ok(q.weeks[k + 1].mod.weeks === 1 && q.weeks[k + 2].mod.of === 2 && !(q.weeks[k + 4].mod), 'holiday + sick ramp'); }
 // methods all generate
 Object.keys(E.METHODS).forEach(k => { const s2 = JSON.parse(JSON.stringify(seed)); s2.profile.method = k; s2.profile.crossDays = 1; const q = E.generate(s2); ok(q.weeks.length === 53, 'method ' + k); const pk = Math.max(...q.weeks.map(w => w.tot.mi)); console.log('method', k, 'peak', pk, 'runs@peak', q.weeks.find(w => w.tot.mi === pk).tot.runs, 'cross', q.weeks[20].tot.cross); });
 // statuses + life events

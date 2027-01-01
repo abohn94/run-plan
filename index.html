@@ -2792,7 +2792,10 @@ function multipliers(plan, statusByWeek) {
   plan.weeks.forEach(function (w, idx) {
     var s = statusByWeek[w.start];
     var lv = s && STATUS[s.kind] && STATUS[s.kind].levels[s.level];
-    if (lv) {
+    if (lv && lv.m >= 1) {
+      /* a holiday week changes nothing, so it's neither time off nor part of a comeback */
+      out[w.start] = { m: lv.m, kind: s.kind, level: s.level, phase: 'status', weeks: 1, note: s.note };
+    } else if (lv) {
       run = lastMarked === idx - 1 ? run + 1 : 1;
       lastMarked = idx;
       seq = lv.ramp.slice();
